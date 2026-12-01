@@ -81,6 +81,7 @@ describe('space state (ticket 1.9, W6 ladder persistence)', () => {
 
   it('a same-stage move is a no-op but can still update the stage owner', async () => {
     const key = { periodId: baseline.periodId, ridingNumber: 84, entityKind: 'CA' as const };
+    const logged = await prisma.changeLogEntry.count();
     await moveSpaceStage(prisma, { ...key, to: 'queue-clear', stageOwner: 'matt' });
     const { space, transition } = await moveSpaceStage(prisma, {
       ...key,
@@ -89,6 +90,6 @@ describe('space state (ticket 1.9, W6 ladder persistence)', () => {
     });
     expect(transition).toBe('noop');
     expect(space.stageOwner).toBe('stephanie');
-    expect(await prisma.changeLogEntry.count()).toBe(0);
+    expect(await prisma.changeLogEntry.count()).toBe(logged);
   });
 });

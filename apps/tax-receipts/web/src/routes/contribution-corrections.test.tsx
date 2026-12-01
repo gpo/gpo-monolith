@@ -185,7 +185,6 @@ test('previews the cascade before it can be committed, then commits exactly the 
     contributionId: 'c1',
     amountCents: 8_000,
     reason: 'cheque was for $80',
-    politicalEntityLabel: 'Green Party of Ontario',
   });
 
   const commit = screen.getByRole('button', { name: 'Commit correction' });
@@ -265,7 +264,6 @@ test('reprints a receipt as a lost copy from the receipt menu', async () => {
   expect(JSON.parse(call.body!)).toEqual({
     kind: 'LOST_COPY',
     reason: 'donor lost it',
-    politicalEntityLabel: 'Green Party of Ontario',
   });
   expect(await screen.findByText('Copy generated; the receipt is now LOST.')).toBeInTheDocument();
 });
@@ -341,6 +339,5 @@ test('issues a receipt from a modal', async () => {
   expect(JSON.parse(call.body!)).toEqual({
     reason: 'annual receipt',
     delivery: 'MAIL',
-    politicalEntityLabel: 'Green Party of Ontario',
   });
 });

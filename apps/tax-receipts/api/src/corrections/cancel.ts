@@ -10,10 +10,10 @@ import {
 import { storeArtifact, type ArtifactStoreDeps } from '../artifacts/store.js';
 import { assertIssuanceEnabled } from '../auth/kill-switch.js';
 import { withChangeLog } from '../changelog/write.js';
-import { receiptEntityLabel } from '../leadership/contestants.js';
 import { addressFrom } from '../contacts/address.js';
 import type { PrismaClient, Receipt, ReceiptDelivery } from '../generated/prisma/index.js';
 import { receiptPrintedFields } from '../receipts/combined.js';
+import { resolveRecipientName } from '../receipts/recipient.js';
 import { renderReceiptPdf } from '../receipts/pdf.js';
 import { getReceiptSettings } from '../receipts/settings.js';
 import { ReceiptNotFoundError, TerminalReceiptError } from '../receipts/errors.js';
@@ -50,8 +50,8 @@ import { OWED_DC1A, openOwedToEo } from './owed-to-eo.js';
  * allocations are excluded) -- this is deliberately the first place a
  * multi-contribution receipt can be reissued as such, closing the gap
  * `receipts/allocate.ts`'s own header comment flagged forward to this
- * ticket. `politicalEntityLabel` stays a caller input, same open
- * compliance-wording question ticket 3.1 already declined to guess at.
+ * ticket. The replacement's recipient is resolved from its contributions
+ * (`receipts/recipient.ts`, #185), like every other issuance.
  *
  * The rest of corrections.md's actions build on these two: the contribution
  * corrections (amount, move, split, refund, reallocate, merge) are the engine
@@ -230,9 +230,6 @@ export interface ReissueReceiptInput {
   receiptId: string;
   actorUserId: string;
   reason: string;
-  /** same open compliance-wording question ticket 3.1 already declined to
-   *  guess at; required here for the same reason. */
-  politicalEntityLabel: string;
   delivery?: ReceiptDelivery;
 }
 
@@ -265,6 +262,12 @@ export async function reissueReceipt(
   if (receipt.allocations.length === 0) {
     throw new ReceiptIssuanceValidationError(`receipt ${receipt.id} has no allocations to reissue`);
   }
+  // The replacement names the recipient its contributions were made to,
+  // from current data; a missing legal name refuses before the cancel.
+  const recipientName = await resolveRecipientName(
+    prisma,
+    await prisma.contribution.findUniqueOrThrow({ where: { id: receipt.allocations[0]!.contributionId } }),
+  );
 
   const correlationId = randomUUID();
   const cascade = await cancelReceiptCore(deps, receipt, correlationId, input.actorUserId, input.reason);
@@ -358,6 +361,7 @@ export async function reissueReceipt(
           // a reissue is issued from current data, name as well as address
           // (corrections.md); the cancelled original keeps its own snapshot
           contactNameSnapshot: receipt.contact.name,
+          recipientName,
           addressSnapshotId: snapshot.id,
           delivery: input.delivery ?? receipt.delivery,
           reissuedFromId: receipt.id,
@@ -366,7 +370,7 @@ export async function reissueReceipt(
       await ctx.log({
         subjectType: 'Receipt',
         subjectId: newReceipt.id,
-        after: { receiptNumber, reissuedFromId: receipt.id },
+        after: { receiptNumber, recipientName, reissuedFromId: receipt.id },
       });
 
       let totalAmountCents = 0;
@@ -398,7 +402,6 @@ export async function reissueReceipt(
   // A combined receipt prints its date range and shared fields
   // (`receipts/combined.ts`).
   const printed = receiptPrintedFields(contributions);
-  const primary = printed.primary;
   const pdfBytes = await renderReceiptPdf({
     receiptNumber: created.newReceipt.receiptNumber,
     issueDate: created.newReceipt.issueDate,
@@ -406,7 +409,7 @@ export async function reissueReceipt(
     acceptedThrough: printed.acceptedThrough,
     eligibleAmountCents: created.totalAmountCents,
     isGoodsServices: printed.goodsServices,
-    politicalEntityLabel: await receiptEntityLabel(deps.prisma, primary, input.politicalEntityLabel),
+    recipientName,
     eoContributorId: receipt.contact.contributorId,
     contributorName: receipt.contact.name,
     replacesReceiptNumber: receipt.receiptNumber,

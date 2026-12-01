@@ -217,6 +217,7 @@ describe('entity report routes (ticket 4.5)', () => {
           issueDate: new Date(),
           contactId: (await prisma.contact.findFirstOrThrow()).id,
           contactNameSnapshot: 'Dana Donor',
+          recipientName: '084 - Campaign to Elect Test Candidate - 2026',
           addressSnapshotId: snapshot.id,
         },
       });

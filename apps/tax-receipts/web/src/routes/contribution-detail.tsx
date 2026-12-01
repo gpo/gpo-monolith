@@ -24,7 +24,7 @@ import { ChangeHistoryCard, ChangeHistoryTable } from '../components/change-hist
 import { CorrectionPanel } from '../components/correction-panel.js';
 import { EditContributionModal, receivedByOptions } from '../components/edit-contribution-modal.js';
 import { EditPaymentModal } from '../components/edit-payment-modal.js';
-import { AGENCY_HELP, describeRecipient, leadershipLabelNote } from '../entity-kind.js';
+import { AGENCY_HELP, describeRecipient } from '../entity-kind.js';
 import { isLiveReceipt } from '../receipt-status.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { paymentMethodLabel, paymentReferenceLabel } from '../components/payment-reference.js';
@@ -58,10 +58,8 @@ function remainingEligibleCents(detail: ContributionDetail): number {
   return Math.max(0, eligible - issued);
 }
 
-/** A starting point only: the issuer can (and for CA/campaign, must) change
- * it. The exact EO-facing wording is a compliance question, not something to
- * bake in silently (see PHASE-3-NOTES.md). Exported: the per-space issuance
- * page (ticket 3.12) needs the same default for the same reason. */
+/** The entity reports' starting Political_Entity label. Receipts no longer
+ *  take a typed label: their recipient comes from the contribution (#185). */
 export function defaultPoliticalEntityLabel(entityKind: string): string {
   if (entityKind === 'PARTY') return 'Green Party of Ontario';
   // printed from the contestant registry instead (receiptEntityLabel in the api)
@@ -99,7 +97,6 @@ function IssueReceiptModal({ detail, onClose }: { detail: ContributionDetail; on
   const remaining = remainingEligibleCents(detail);
   const [amount, setAmount] = useState<number | ''>('');
   const [delivery, setDelivery] = useState<'MAIL' | 'EMAIL'>('MAIL');
-  const [label, setLabel] = useState(defaultPoliticalEntityLabel(metadata.entityKind));
   const [reason, setReason] = useState('');
 
   const issue = useMutation({
@@ -108,7 +105,6 @@ function IssueReceiptModal({ detail, onClose }: { detail: ContributionDetail; on
         reason: reason.trim(),
         amountCents: amount === '' ? undefined : Math.round(amount * 100),
         delivery,
-        politicalEntityLabel: label.trim(),
       }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['contribution', detail.id] });
@@ -140,13 +136,7 @@ function IssueReceiptModal({ detail, onClose }: { detail: ContributionDetail; on
           value={delivery}
           onChange={(e) => setDelivery(e.currentTarget.value as 'MAIL' | 'EMAIL')}
         />
-        <TextInput
-          label="Received-by label"
-          placeholder="e.g. Green Party of Ontario"
-          description={leadershipLabelNote(metadata.entityKind) ?? 'As it should print on the receipt. Required.'}
-          value={label}
-          onChange={(e) => setLabel(e.currentTarget.value)}
-        />
+        <RecipientLine metadata={metadata} />
         <TextInput
           label="Reason (required)"
           placeholder="e.g. donor requested annual receipt"
@@ -164,7 +154,7 @@ function IssueReceiptModal({ detail, onClose }: { detail: ContributionDetail; on
           <Button
             onClick={() => issue.mutate()}
             loading={issue.isPending}
-            disabled={reason.trim().length < 3 || label.trim().length === 0}
+            disabled={reason.trim().length < 3 || metadata.recipientName === null}
           >
             Issue receipt
           </Button>
@@ -172,6 +162,19 @@ function IssueReceiptModal({ detail, onClose }: { detail: ContributionDetail; on
       </Stack>
     </Modal>
   );
+}
+
+/** What a receipt for this contribution prints as its recipient, from the
+ *  contribution, never typed (#185); or which legal name Cedar is missing. */
+function RecipientLine({ metadata }: { metadata: NonNullable<ContributionDetail['metadata']> }) {
+  if (metadata.recipientName) {
+    return (
+      <Text size="sm">
+        Received by: <strong>{metadata.recipientName}</strong>
+      </Text>
+    );
+  }
+  return <Alert color="red">{metadata.recipientMissing ?? 'Cedar has no legal name for this recipient.'}</Alert>;
 }
 
 export function ContributionDetailPage({ id }: { id: string }) {
@@ -375,6 +378,11 @@ export function ContributionDetailPage({ id }: { id: string }) {
                 <Field label="Recipient">
                   <Group gap="xs">
                     {describeRecipient(metadata)}
+                    {metadata.recipientName && (
+                      <Text size="sm" c="dimmed">
+                        ({metadata.recipientName})
+                      </Text>
+                    )}
                     {metadata.agencyContribution && (
                       <Tooltip label={AGENCY_HELP} multiline w={300} withArrow>
                         <Badge color="grape" variant="light" size="sm">
@@ -504,7 +512,10 @@ export function ContributionDetailPage({ id }: { id: string }) {
                         <ReceiptActions
                           receipt={a.receipt}
                           donorName={detail.contact.name}
-                          defaultLabel={defaultPoliticalEntityLabel(metadata?.entityKind ?? '')}
+                          currentRecipient={{
+                            name: metadata?.recipientName ?? null,
+                            missing: metadata?.recipientMissing ?? null,
+                          }}
                           onDone={refresh}
                         />
                       )}

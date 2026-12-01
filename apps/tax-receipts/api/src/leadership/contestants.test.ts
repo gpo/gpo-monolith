@@ -14,7 +14,6 @@ import { runValidationForContribution } from '../validation/run.js';
 import {
   createLeadershipContestant,
   LeadershipContestantError,
-  receiptEntityLabel,
   updateLeadershipContestant,
 } from './contestants.js';
 
@@ -150,13 +149,16 @@ describe('leadership contestants (EO evaluation rows 25, 26, 28)', () => {
     expect(a2).not.toBeNull();
   });
 
-  it('prints the contestant’s own name as the received-by label, whatever the operator typed', async () => {
-    expect(
-      await receiptEntityLabel(prisma, { entityKind: 'LEADERSHIP', leadershipContestantId: ana }, 'typed label'),
-    ).toBe('Ana Leader');
-    expect(await receiptEntityLabel(prisma, { entityKind: 'CA', leadershipContestantId: null }, 'typed label')).toBe(
-      'typed label',
+  it('prints the contestant’s own name as the receipt’s recipient', async () => {
+    const { contribution } = await enterManualPayment(
+      prisma,
+      payment({ entity_kind: 'LEADERSHIP', leadership_contestant_id: ana, received_by: 'GPO' }),
     );
+    const issued = await issueReceipt(
+      { prisma, storageDir },
+      { contributionId: contribution.id, actorUserId: baseline.cfoUserId, reason: 'issue' },
+    );
+    expect((await prisma.receipt.findUniqueOrThrow({ where: { id: issued.id } })).recipientName).toBe('Ana Leader');
   });
 
   it('files leadership receipts as LC with each contestant’s name, agency Y when GPO received it', async () => {
@@ -171,7 +173,7 @@ describe('leadership contestants (EO evaluation rows 25, 26, 28)', () => {
     for (const c of [toAna, toBen]) {
       await issueReceipt(
         { prisma, storageDir },
-        { contributionId: c.id, actorUserId: baseline.cfoUserId, reason: 'issue', politicalEntityLabel: 'ignored' },
+        { contributionId: c.id, actorUserId: baseline.cfoUserId, reason: 'issue' },
       );
     }
 

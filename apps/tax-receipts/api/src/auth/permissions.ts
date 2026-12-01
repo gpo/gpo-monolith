@@ -38,6 +38,7 @@ export const PERMISSION_KEYS = [
   'receipt.issue',
   'receipt.correct',
   'killSwitch.administer',
+  'recipientNames.manage',
   'reconciliation.manage',
   'entityReport.read',
   'entityReport.generate',
@@ -175,6 +176,15 @@ export const PERMISSIONS: Record<PermissionKey, PermissionDef> = {
       can('administer', 'IssuanceKillSwitch');
     },
   },
+  'recipientNames.manage': {
+    group: 'Receipts',
+    label: 'Manage recipient names',
+    description:
+      "Record and update the legal names of the party's constituency associations and its candidates' campaigns, which receipts print as their recipient.",
+    grant: (can) => {
+      can('administer', 'RecipientName');
+    },
+  },
   'reconciliation.manage': {
     group: 'Reconciliation',
     label: 'Reconcile deposits',
@@ -268,6 +278,7 @@ export const BUILT_IN_ROLES: BuiltInRole[] = [
       'receipt.issue',
       'receipt.correct',
       'killSwitch.administer',
+      'recipientNames.manage',
       'entityReport.read',
       'entityReport.generate',
       'entityReport.share',

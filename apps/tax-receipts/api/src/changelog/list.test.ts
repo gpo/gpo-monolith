@@ -35,7 +35,7 @@ describe('listChangeLog / exportChangeLogCsv (ticket 1.11)', () => {
     await seedEntry({ actorUserId: baseline.adminUserId, subjectId: 'c1', reason: 'human edit' });
     await seedEntry({ actorUserId: null, subjectId: 'c2', reason: 'system edit' });
 
-    const page = await listChangeLog(prisma, { filters: {} });
+    const page = await listChangeLog(prisma, { filters: { subjectType: 'WorkItem' } });
     expect(page.data).toHaveLength(2);
     const human = page.data.find((e) => e.reason === 'human edit');
     const system = page.data.find((e) => e.reason === 'system edit');

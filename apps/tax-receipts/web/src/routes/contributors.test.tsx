@@ -292,7 +292,6 @@ test('issues one receipt for two contributions that may share it (EO rows 43, 46
   expect(JSON.parse(call.body!)).toEqual({
     contributionIds: ['k1', 'k2'],
     reason: 'donor asked for one receipt',
-    politicalEntityLabel: 'Green Party of Ontario',
   });
   expect(await screen.findByText(/Issued GPO-00402600/)).toBeTruthy();
 });

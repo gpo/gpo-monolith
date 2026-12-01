@@ -52,6 +52,7 @@ entity reports*), so access to them can be limited to privileged users.
 | Work queue | Resolve work items | Resolve items or record exceptions. |
 | Receipts | Issue receipts | Issue, reissue, and deliver receipts. By law, only the party CFO or an authorized designate. |
 | Receipts | Correct receipts | Cancel, mark lost, reprint, and run corrections that replace a receipt. |
+| Receipts | Manage recipient names | Record and update the legal names of associations and campaigns that receipts print. The party CFO. |
 | Receipts | Operate the issuance kill switch | Stop and restart all issuance. |
 | Reconciliation | Reconcile deposits | Match contributions to deposits (no screen yet). |
 | Reporting | View entity reports | List generated ALL and S2P2 files and download them. |

@@ -108,7 +108,7 @@ describe('receipt delivery (ticket 3.6)', () => {
   async function issueSpace() {
     const result = await issueReceiptsForSpace(
       { prisma, storageDir },
-      { ...SPACE, actorUserId: baseline.cfoUserId, reason: 'issue', politicalEntityLabel: 'Green Party of Ontario' },
+      { ...SPACE, actorUserId: baseline.cfoUserId, reason: 'issue' },
     );
     expect(result.failed).toBe(0);
     return result;

@@ -50,7 +50,7 @@ describe('correction action 7: split a receipt', () => {
     second = await seedContribution(2_500);
     const issued = await issueCombinedReceipt(
       { prisma, storageDir },
-      { contributionIds: [first, second], actorUserId: baseline.cfoUserId, reason: 'issue', politicalEntityLabel: 'Green Party of Ontario' },
+      { contributionIds: [first, second], actorUserId: baseline.cfoUserId, reason: 'issue' },
     );
     receiptId = issued.id;
   });
@@ -80,7 +80,6 @@ describe('correction action 7: split a receipt', () => {
     receiptId,
     actorUserId: baseline.cfoUserId,
     reason: 'donor wants two receipts',
-    politicalEntityLabel: 'Green Party of Ontario',
     groups: [{ contributionIds: [first] }, { contributionIds: [second] }],
   });
 

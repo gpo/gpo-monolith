@@ -30,8 +30,6 @@ import {
 export interface ActionCommon {
   actorUserId: string;
   reason: string;
-  politicalEntityLabel?: string;
-  entityLabels?: Record<string, string>;
   delivery?: ReceiptDelivery;
 }
 
@@ -41,8 +39,6 @@ function common(action: CorrectionAction, c: ActionCommon, changes: Contribution
     changes,
     actorUserId: c.actorUserId,
     reason: c.reason,
-    politicalEntityLabel: c.politicalEntityLabel,
-    entityLabels: c.entityLabels,
     delivery: c.delivery,
   };
 }

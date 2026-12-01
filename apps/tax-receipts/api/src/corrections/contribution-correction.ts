@@ -10,7 +10,7 @@ import {
 import { storeArtifact, type ArtifactStoreDeps } from '../artifacts/store.js';
 import { getKillSwitch } from '../auth/kill-switch.js';
 import { withChangeLog, type ChangeLogContext } from '../changelog/write.js';
-import { assertLeadershipAttribution, receiptEntityLabel } from '../leadership/contestants.js';
+import { assertLeadershipAttribution } from '../leadership/contestants.js';
 import { addressFrom } from '../contacts/address.js';
 import { ContributionNotFoundError } from '../contributions/metadata-edit.js';
 import type {
@@ -24,6 +24,7 @@ import type {
 } from '../generated/prisma/index.js';
 import { receiptPrintedFields } from '../receipts/combined.js';
 import { renderReceiptPdf } from '../receipts/pdf.js';
+import { MissingRecipientNameError, resolveRecipientName } from '../receipts/recipient.js';
 import { getReceiptSettings } from '../receipts/settings.js';
 import { runValidationForContribution } from '../validation/run.js';
 import { renderCancellationNoticePdf } from './cancellation-notice.js';
@@ -143,12 +144,6 @@ export interface CorrectionInput {
   changes: ContributionChange[];
   /** the payment itself was mis-recorded (action 4): set its amount in the same action. */
   paymentAmountCorrection?: { paymentId: string; amountCents: number };
-  /** the EO-facing "received by" wording; same open compliance question as
-   *  issuance (3.1), so caller-supplied. Required when the cascade issues receipts. */
-  politicalEntityLabel?: string;
-  /** per-entity override, keyed `${entityKind}:${ridingNumber ?? ''}`, for a
-   *  cascade that issues receipts under more than one entity. */
-  entityLabels?: Record<string, string>;
   delivery?: ReceiptDelivery;
   /** extra writes that must commit or fail with the correction (a contact merge
    *  flags the merged-away contact in the same transaction). With this set, an
@@ -218,6 +213,12 @@ export interface PlannedReceipt {
   entityKind: EntityKind;
   ridingNumber: number | null;
   periodId: number;
+  /** a LEADERSHIP receipt's contestant; null for every other kind */
+  leadershipContestantId: string | null;
+  /** what the receipt will print as its recipient, from its contributions
+   *  (`receipts/recipient.ts`); null when Cedar has no legal name for it,
+   *  which is also a blocker */
+  recipientName: string | null;
   totalAmountCents: number;
   lines: PlannedReceiptLine[];
   replacesReceiptId: string | null;
@@ -244,7 +245,7 @@ export interface CorrectionPlan {
   /** generated entity reports the change makes stale (they regenerate; nothing is written here) */
   dirtyReports: { entityReportId: string; kind: string; periodId: number; filed: boolean }[];
   /** entities the caller must supply a "received by" label for */
-  labelsNeeded: { entityKind: EntityKind; ridingNumber: number | null; key: string }[];
+
   /** non-blocking notes, e.g. a contact merge's "merge them in Qomon too" */
   followUps: string[];
   blockers: string[];
@@ -291,12 +292,14 @@ interface Prepared {
 
 const REF_PREFIX = 'new:';
 
-function spaceKey(contactId: string, entityKind: EntityKind, ridingNumber: number | null, periodId: number): string {
-  return `${contactId}|${entityKind}|${ridingNumber ?? ''}|${periodId}`;
-}
-
-function labelKey(entityKind: EntityKind, ridingNumber: number | null): string {
-  return `${entityKind}:${ridingNumber ?? ''}`;
+function spaceKey(
+  contactId: string,
+  entityKind: EntityKind,
+  ridingNumber: number | null,
+  periodId: number,
+  leadershipContestantId: string | null = null,
+): string {
+  return `${contactId}|${entityKind}|${ridingNumber ?? ''}|${periodId}|${leadershipContestantId ?? ''}`;
 }
 
 function isReported(c: { rtdInclusions: { rtdFiling: { submittedAt: Date | null } }[] }): boolean {
@@ -417,7 +420,6 @@ export async function receiptCascadeEffects(
   owedToEo: PlannedOwedItem[];
   dirtyReports: DirtyReport[];
   blockers: string[];
-  labelsNeeded: CorrectionPlan['labelsNeeded'];
 }> {
   const owedToEo: PlannedOwedItem[] = [];
   const dirty = new Map<string, DirtyReport>();
@@ -485,13 +487,19 @@ export async function receiptCascadeEffects(
     }
   }
 
-  const labelsNeeded = new Map<string, CorrectionPlan['labelsNeeded'][number]>();
+  // Each new receipt names the recipient its contributions were made to
+  // (#185); one with no legal name on file cannot be issued.
   for (const r of input.issue) {
-    const key = labelKey(r.entityKind, r.ridingNumber);
-    labelsNeeded.set(key, { entityKind: r.entityKind, ridingNumber: r.ridingNumber, key });
+    try {
+      r.recipientName = await resolveRecipientName(prisma, r);
+    } catch (err) {
+      if (!(err instanceof MissingRecipientNameError)) throw err;
+      r.recipientName = null;
+      blockers.push(err.message);
+    }
   }
 
-  return { owedToEo, dirtyReports: [...dirty.values()], blockers, labelsNeeded: [...labelsNeeded.values()] };
+  return { owedToEo, dirtyReports: [...dirty.values()], blockers };
 }
 
 async function prepare(prisma: PrismaClient, input: CorrectionInput): Promise<Prepared> {
@@ -667,13 +675,15 @@ async function prepare(prisma: PrismaClient, input: CorrectionInput): Promise<Pr
       entityKind: EntityKind,
       ridingNumber: number | null,
       periodId: number | null,
+      leadershipContestantId: string | null,
       line: PlannedReceiptLine,
     ) => {
       if (periodId === null) {
         blockers.push(`${contactName}: a replacement has no reporting period, so it cannot be receipted`);
         return;
       }
-      const key = spaceKey(contactId, entityKind, ridingNumber, periodId);
+      const contestantId = entityKind === 'LEADERSHIP' ? leadershipContestantId : null;
+      const key = spaceKey(contactId, entityKind, ridingNumber, periodId, contestantId);
       let group = groups.get(key);
       if (!group) {
         group = {
@@ -683,6 +693,8 @@ async function prepare(prisma: PrismaClient, input: CorrectionInput): Promise<Pr
           entityKind,
           ridingNumber,
           periodId,
+          leadershipContestantId: contestantId,
+          recipientName: null,
           totalAmountCents: 0,
           lines: [],
           replacesReceiptId: contactId === receipt.contactId ? receipt.id : null,
@@ -701,7 +713,7 @@ async function prepare(prisma: PrismaClient, input: CorrectionInput): Promise<Pr
       if (changedIds.has(c.id) || c.status !== 'ACTIVE' || c.periodId === null) continue;
       const remaining = remainingWithoutReceipt(c, receipt.id);
       if (remaining > 0) {
-        addLine(receipt.contactId, receipt.contact.name, c.entityKind, c.ridingNumber, c.periodId, {
+        addLine(receipt.contactId, receipt.contact.name, c.entityKind, c.ridingNumber, c.periodId, c.leadershipContestantId, {
           contributionRef: c.id,
           amountCents: remaining,
         });
@@ -716,7 +728,7 @@ async function prepare(prisma: PrismaClient, input: CorrectionInput): Promise<Pr
         claimed.add(r.ref);
         const eligible = r.amountCents - r.nonDeductibleCents;
         if (eligible <= 0) continue;
-        addLine(r.contactId, r.contactName, r.entityKind, r.ridingNumber, r.periodId, {
+        addLine(r.contactId, r.contactName, r.entityKind, r.ridingNumber, r.periodId, r.leadershipContestantId, {
           contributionRef: r.ref,
           amountCents: eligible,
         });
@@ -725,7 +737,13 @@ async function prepare(prisma: PrismaClient, input: CorrectionInput): Promise<Pr
 
     const sameContact = [...groups.values()].filter((g) => g.replacesReceiptId !== null);
     const primary =
-      sameContact.find((g) => g.key === spaceKey(receipt.contactId, receipt.entityKind, receipt.ridingNumber, receipt.periodId)) ??
+      sameContact.find(
+        (g) =>
+          g.contactId === receipt.contactId &&
+          g.entityKind === receipt.entityKind &&
+          g.ridingNumber === receipt.ridingNumber &&
+          g.periodId === receipt.periodId,
+      ) ??
       sameContact[0];
     if (primary) primary.primaryReplacement = true;
     issueReceipts.push(...groups.values());
@@ -757,7 +775,6 @@ async function prepare(prisma: PrismaClient, input: CorrectionInput): Promise<Pr
     issueReceipts,
     owedToEo,
     dirtyReports: effects.dirtyReports,
-    labelsNeeded: effects.labelsNeeded,
     followUps,
     blockers: [...new Set(blockers)],
   };
@@ -899,6 +916,7 @@ export async function issuePlannedInTx(
       issueDate: new Date(),
       contactId: contact.id,
       contactNameSnapshot: contact.name,
+      recipientName: planned.recipientName,
       addressSnapshotId: snapshot.id,
       delivery: opts.delivery ?? source?.delivery ?? 'MAIL',
       reissuedFromId: planned.replacesReceiptId,
@@ -907,7 +925,7 @@ export async function issuePlannedInTx(
   await ctx.log({
     subjectType: 'Receipt',
     subjectId: receipt.id,
-    after: { receiptNumber, reissuedFromId: planned.replacesReceiptId },
+    after: { receiptNumber, recipientName: planned.recipientName, reissuedFromId: planned.replacesReceiptId },
   });
   for (const line of planned.lines) {
     const allocation = await tx.receiptAllocation.create({
@@ -940,7 +958,6 @@ export async function attachIssuedPdfs(
     actorUserId: string;
     reason: string;
     correlationId: string;
-    labelFor: (entityKind: EntityKind, ridingNumber: number | null) => string;
     contributionFor: (ref: string) => Promise<Contribution>;
   },
 ): Promise<CorrectionResult['issuedReceipts']> {
@@ -950,7 +967,6 @@ export async function attachIssuedPdfs(
     const printed = receiptPrintedFields(
       await Promise.all(planned.lines.map((line) => opts.contributionFor(line.contributionRef))),
     );
-    const primary = printed.primary;
     const { contributorId } = await deps.prisma.contact.findUniqueOrThrow({
       where: { id: planned.contactId },
       select: { contributorId: true },
@@ -962,11 +978,7 @@ export async function attachIssuedPdfs(
       acceptedThrough: printed.acceptedThrough,
       eligibleAmountCents: planned.totalAmountCents,
       isGoodsServices: printed.goodsServices,
-      politicalEntityLabel: await receiptEntityLabel(
-        deps.prisma,
-        primary,
-        opts.labelFor(planned.entityKind, planned.ridingNumber),
-      ),
+      recipientName: planned.recipientName!,
       eoContributorId: contributorId,
       contributorName: planned.contactName,
       replacesReceiptNumber: planned.replacesReceiptNumber,
@@ -1033,9 +1045,6 @@ export async function applyCorrection(deps: ArtifactStoreDeps, input: Correction
   const prepared = await prepare(prisma, input);
   const { plan, loaded, receipts, contacts } = prepared;
   if (plan.blockers.length > 0) throw new CorrectionBlockedError(plan.blockers);
-
-  const labelFor = labelResolver(input);
-  for (const r of plan.issueReceipts) labelFor(r.entityKind, r.ridingNumber);
 
   const noticeArtifactIds = await renderCancellationNotices(
     deps,
@@ -1182,7 +1191,6 @@ export async function applyCorrection(deps: ArtifactStoreDeps, input: Correction
     actorUserId: input.actorUserId,
     reason: input.reason,
     correlationId,
-    labelFor,
     contributionFor: async (ref) =>
       ref.startsWith(REF_PREFIX)
         ? createdByRef.get(ref)!
@@ -1237,19 +1245,3 @@ export async function applyCorrection(deps: ArtifactStoreDeps, input: Correction
   };
 }
 
-/** The "received by" wording for an entity: the per-entity override, else the
- *  default; throws when neither exists, so a missing label fails before any write. */
-export function labelResolver(input: {
-  politicalEntityLabel?: string;
-  entityLabels?: Record<string, string>;
-}): (entityKind: EntityKind, ridingNumber: number | null) => string {
-  return (entityKind, ridingNumber) => {
-    const label = input.entityLabels?.[labelKey(entityKind, ridingNumber)] ?? input.politicalEntityLabel;
-    if (!label) {
-      throw new CorrectionValidationError(
-        `a politicalEntityLabel is required: this correction issues a receipt for ${entityKind}${ridingNumber ? ` ${ridingNumber}` : ''}`,
-      );
-    }
-    return label;
-  };
-}
