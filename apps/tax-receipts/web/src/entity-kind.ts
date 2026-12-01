@@ -41,13 +41,3 @@ export function describeRecipient(r: {
 /** What the agency flag means, for help text beside it (EO evaluation row 26). */
 export const AGENCY_HELP =
   'An agency contribution is one the party (GPO) received on behalf of another entity: a constituency association, a campaign, or a leadership contestant. Derived from Received by and Recipient kind; it files as Agency_Contribution = Y in the ALL report.';
-
-/** Beside a received-by or political-entity label input: a leadership
- *  receipt or report row uses its contestant's name from the registry, not
- *  the typed label (receiptEntityLabel and withLeadershipContestantLabel in
- *  the api). */
-export function leadershipLabelNote(entityKind: string): string | undefined {
-  return entityKind === 'LEADERSHIP'
-    ? 'Not used for leadership contributions: each prints its own contestant’s name from the record.'
-    : undefined;
-}

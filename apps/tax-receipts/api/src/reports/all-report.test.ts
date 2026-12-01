@@ -4,7 +4,15 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { withChangeLog } from '../changelog/write.js';
 import type { EntityKind } from '../generated/prisma/index.js';
-import { makeContribution, issueReceipt as fixtureIssueReceipt, resetDb, seedBaseline, testPrisma } from '../test/db.js';
+import {
+  makeContribution,
+  issueReceipt as fixtureIssueReceipt,
+  resetDb,
+  seedBaseline,
+  seedCampaignName,
+  testAssociationName,
+  testPrisma,
+} from '../test/db.js';
 import {
   AllReportScopeError,
   InconsistentCombinedReceiptError,
@@ -106,8 +114,6 @@ describe('ALL report generator (ticket 4.1)', () => {
     return { contactId, contributionId, receiptId };
   }
 
-  const label = (space: { ridingNumber: number | null; entityKind: EntityKind }) =>
-    space.entityKind === 'PARTY' ? 'Green Party of Ontario' : `084 Parry Sound Muskoka (${space.entityKind})`;
 
   it('generates a per-entity PARTY file with the expected CSV row', async () => {
     await seedReportableReceipt({ amountCents: 342_500, contributorId: '198176' });
@@ -120,7 +126,6 @@ describe('ALL report generator (ticket 4.1)', () => {
         ridingNumber: null,
         actorUserId: baseline.cfoUserId,
         reason: 'generate ALL report',
-        politicalEntityLabel: label,
       },
     );
 
@@ -128,7 +133,7 @@ describe('ALL report generator (ticket 4.1)', () => {
     const lines = result.csv.trimEnd().split('\n');
     expect(lines).toHaveLength(2);
     expect(lines[1]).toContain('8,198176,GPO-');
-    expect(lines[1]).toContain(',I,N,N,P,Green Party of Ontario,3425.00,MO,');
+    expect(lines[1]).toContain(',I,N,N,P,GPO,3425.00,MO,');
     expect(lines[1]).toContain(',67,I,Donor,Dana,,1 Main St,Toronto,ON,M1M1M1');
 
     const stored = await prisma.entityReport.findUnique({ where: { id: result.entityReportId } });
@@ -139,6 +144,70 @@ describe('ALL report generator (ticket 4.1)', () => {
 
     const links = await prisma.entityReportReceipt.findMany({ where: { entityReportId: result.entityReportId } });
     expect(links).toHaveLength(1);
+  });
+
+  it('generates one file for every association in the period, each row naming its own riding (#189)', async () => {
+    await prisma.riding.create({ data: { ridingNumber: 12, name: 'Brampton West', qomonApiKey: 'x' } });
+    await seedReportableReceipt({ entityKind: 'CA', ridingNumber: 84, amountCents: 20_000 });
+    await seedReportableReceipt({ entityKind: 'CA', ridingNumber: 12, amountCents: 30_000 });
+    await seedReportableReceipt({ entityKind: 'PARTY', amountCents: 10_000 }); // not an association: left out
+
+    const result = await generateAllReport(
+      { prisma, storageDir },
+      {
+        periodId: baseline.periodId,
+        entityKind: 'CA',
+        ridingNumber: null,
+        actorUserId: baseline.cfoUserId,
+        reason: 'every association',
+      },
+    );
+
+    expect(result.rowCount).toBe(2);
+    const rows = result.csv.trimEnd().split('\n').slice(1);
+    expect(rows.filter((r) => r.includes(`,A,${testAssociationName(84)},200.00,`))).toHaveLength(1);
+    expect(rows.filter((r) => r.includes(`,A,${testAssociationName(12)},300.00,`))).toHaveLength(1);
+    const stored = await prisma.entityReport.findUniqueOrThrow({ where: { id: result.entityReportId } });
+    expect(stored).toMatchObject({ entityKind: 'CA', ridingNumber: null });
+  });
+
+  it('generates one file for every campaign in an election, and refuses until every campaign has a name (#189)', async () => {
+    const electionPeriodId = 9001;
+    await prisma.period.create({
+      data: {
+        id: electionPeriodId,
+        name: '2026 General Election',
+        kind: 'GENERAL_ELECTION',
+        startsAt: new Date('2026-01-01T05:00:00Z'),
+        endsAt: new Date('2027-01-01T05:00:00Z'),
+      },
+    });
+    await prisma.riding.create({ data: { ridingNumber: 47, name: 'Kitchener Centre', qomonApiKey: 'x' } });
+    await seedReportableReceipt({ entityKind: 'CAMPAIGN', ridingNumber: 47, periodId: electionPeriodId, receivedBy: 'ENTITY' });
+    await seedReportableReceipt({ entityKind: 'CAMPAIGN', ridingNumber: 84, periodId: electionPeriodId, receivedBy: 'ENTITY' });
+    await seedCampaignName(prisma, electionPeriodId, 47, '047 - Campaign to Elect Aislinn Clancy - 2025');
+
+    const generate = () =>
+      generateAllReport(
+        { prisma, storageDir },
+        {
+          periodId: electionPeriodId,
+          entityKind: 'CAMPAIGN',
+          ridingNumber: null,
+          actorUserId: baseline.cfoUserId,
+          reason: 'every campaign',
+        },
+      );
+    await expect(generate()).rejects.toThrow(/no legal name for the campaign in riding 084 Parry Sound-Muskoka for 2026 General Election/);
+    expect(await prisma.entityReport.count()).toBe(0);
+
+    await seedCampaignName(prisma, electionPeriodId, 84, '084 - Campaign to Elect Pat Candidate - 2026');
+    const result = await generate();
+    const rows = result.csv.trimEnd().split('\n').slice(1);
+    expect(rows.some((r) => r.includes(',C,047 - Campaign to Elect Aislinn Clancy - 2025,'))).toBe(true);
+    expect(rows.some((r) => r.includes(',C,084 - Campaign to Elect Pat Candidate - 2026,'))).toBe(true);
+    // dates stay MMDDYYYY
+    expect(rows.every((r) => /,\d{8},/.test(r))).toBe(true);
   });
 
   it('generates the combined file across every entity in the period, with a null entityKind report row', async () => {
@@ -164,6 +233,7 @@ describe('ALL report generator (ticket 4.1)', () => {
       receivedBy: 'GPO',
       periodId: electionPeriodId,
     });
+    await seedCampaignName(prisma, electionPeriodId, 84, '084 - Campaign to Elect Pat Candidate - 2026');
     await seedReportableReceipt({
       entityKind: 'CAMPAIGN',
       ridingNumber: 84,
@@ -178,7 +248,6 @@ describe('ALL report generator (ticket 4.1)', () => {
         periodId: electionPeriodId,
         actorUserId: baseline.cfoUserId,
         reason: 'generate combined ALL report',
-        politicalEntityLabel: label,
       },
     );
 
@@ -188,9 +257,10 @@ describe('ALL report generator (ticket 4.1)', () => {
     expect(stored?.ridingNumber).toBeNull();
 
     const rows = result.csv.trimEnd().split('\n').slice(1);
-    expect(rows.some((r) => r.includes(',P,Green Party of Ontario,'))).toBe(true);
-    expect(rows.some((r) => r.includes(',A,084 Parry Sound Muskoka (CA),'))).toBe(true);
-    expect(rows.some((r) => r.includes(',C,084 Parry Sound Muskoka (CAMPAIGN),'))).toBe(true);
+    expect(rows.some((r) => r.includes(',P,GPO,'))).toBe(true);
+    // each row names its own entity from the registry, nothing typed (#189)
+    expect(rows.some((r) => r.includes(`,A,${testAssociationName(84)},`))).toBe(true);
+    expect(rows.some((r) => r.includes(',C,084 - Campaign to Elect Pat Candidate - 2026,'))).toBe(true);
   });
 
   it('derives Agency_Contribution = Y only when GPO received on behalf of a non-party entity', async () => {
@@ -204,7 +274,6 @@ describe('ALL report generator (ticket 4.1)', () => {
         ridingNumber: 84,
         actorUserId: baseline.cfoUserId,
         reason: 'generate',
-        politicalEntityLabel: label,
       },
     );
 
@@ -228,7 +297,6 @@ describe('ALL report generator (ticket 4.1)', () => {
         ridingNumber: null,
         actorUserId: baseline.cfoUserId,
         reason: 'generate',
-        politicalEntityLabel: label,
       },
     );
 
@@ -248,7 +316,6 @@ describe('ALL report generator (ticket 4.1)', () => {
         ridingNumber: null,
         actorUserId: baseline.cfoUserId,
         reason: 'generate',
-        politicalEntityLabel: label,
       },
     );
 
@@ -267,7 +334,6 @@ describe('ALL report generator (ticket 4.1)', () => {
         ridingNumber: null,
         actorUserId: baseline.cfoUserId,
         reason: 'generate',
-        politicalEntityLabel: label,
       },
     );
     expect(result.csv).toContain(',GS,');
@@ -282,7 +348,6 @@ describe('ALL report generator (ticket 4.1)', () => {
           ridingNumber: 84,
           actorUserId: baseline.cfoUserId,
           reason: 'generate',
-          politicalEntityLabel: label,
         },
       ),
     ).rejects.toThrow(AllReportScopeError);
@@ -316,7 +381,6 @@ describe('ALL report generator (ticket 4.1)', () => {
           ridingNumber: null,
           actorUserId: baseline.cfoUserId,
           reason: 'generate',
-          politicalEntityLabel: label,
         },
       ),
     ).rejects.toThrow(MissingContributionMetadataError);
@@ -335,7 +399,6 @@ describe('ALL report generator (ticket 4.1)', () => {
     ridingNumber: null,
     actorUserId: baseline.cfoUserId,
     reason: 'generate',
-    politicalEntityLabel: label,
   });
 
   it('reports a combined receipt as one row: its total and the latest acceptance date (rows 43, 46)', async () => {
@@ -381,7 +444,6 @@ describe('ALL report generator (ticket 4.1)', () => {
         ridingNumber: null,
         actorUserId: baseline.cfoUserId,
         reason: 'generate',
-        politicalEntityLabel: label,
       },
     );
     expect(result.csv).toContain(',Org Only,,'); // last-name slot carries the joined name, first blank

@@ -963,8 +963,9 @@ export interface EntityReportDetail {
 export interface GenerateEntityReportInput {
   kind: 'ALL' | 'S2P2';
   entityKind: EntityKindKey;
+  /** null for the party, leadership, or every riding's association or
+   *  campaign (#189) */
   ridingNumber: number | null;
-  politicalEntityLabel: string;
   reason: string;
 }
 

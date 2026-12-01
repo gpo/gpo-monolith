@@ -15,8 +15,9 @@ EO needs two files built from its receipts:
 - **S2P2** (Schedule 2, Part 2): one row per contributor whose issued
   receipts to the entity total **over $200** in the period.
 
-The tool generates both per [space](concepts.md#spaces), checks them before
-they are produced, and tells you when one has gone out of date.
+The tool generates both per [space](concepts.md#spaces), or for every
+constituency association or every campaign at once, checks them before they
+are produced, and tells you when one has gone out of date.
 
 ## Generating a report
 
@@ -29,10 +30,30 @@ riding or campaign CFOs, who see only their own ridings), or *Read all
 records*. Other roles can open the screen but not the list.
 
 1. In **Generate a report**, choose **ALL** or **S2P2**.
-2. Enter the **political entity label**, as EO's format requires: the party
-   abbreviation (`GPO`, the default for the party), or the riding name and
-   number (`Ajax 001`), 10 characters at most.
-3. Give a reason and generate.
+2. Give a reason and generate.
+
+Nobody types the entity's name. Each row names its own entity, in the
+format GPO files with EO: `GPO` for the party, the association's or
+campaign's legal name from
+[Admin > Recipient names](administration.md#recipient-names) (for example
+`084 Parry Sound Muskoka`, `047 - Campaign to Elect Aislinn Clancy - 2025`),
+or the leadership contestant's name. If a name is missing, generation is
+refused and names every missing one. Dates are `MMDDYYYY`.
+
+## Reports covering every riding
+
+EO wants one Tax Receipt Summary (the ALL file) and one Over $200 (S2P2)
+report covering every constituency association for an annual period, and
+one of each covering every campaign for an election. On the
+[space dashboard](dashboard.md), **Reports covering every riding** has a
+button per period: every association for an annual period, every campaign
+for an election. Generate as above; each row names its own association or
+campaign.
+
+A report covering more than one riding holds every riding's contributors,
+so only users who can see every riding can generate, list, open, or
+download one. A user limited to some ridings sees only their ridings'
+reports.
 
 Before writing anything, the tool runs EO's export checks on every receipt
 in scope: each must map to a valid EO entity for its period, and each
@@ -56,7 +77,6 @@ current data and compares them with the snapshot. Each report shows one of:
 | **Clean** | Nothing in the report has changed since it was generated |
 | **Dirty, changed since generated** | At least one row would now be different. Expand the report to see exactly which rows and fields changed, with old and new values. |
 | **Export gate blocked** | The report could no longer be generated as it stands |
-| **Not checked** | The report was not compared (combined reports) |
 
 This replaces the old practice of re-sending every report to be safe:
 regenerate and re-send only the dirty ones.

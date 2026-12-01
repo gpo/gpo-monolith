@@ -36,6 +36,11 @@ ones.
   for the space.
 - **Reports** opens the [entity reports](entity-reports.md) screen for the
   space. It is shown only to people who can view or generate reports.
+- **Reports covering every riding**, above the grid, has a button per
+  period that opens the entity reports for every association (an annual
+  period) or every campaign (an election), one file covering every riding.
+  It is shown only to people who can see every riding. See
+  [Reports covering every riding](entity-reports.md#reports-covering-every-riding).
 
 ## Things to know
 

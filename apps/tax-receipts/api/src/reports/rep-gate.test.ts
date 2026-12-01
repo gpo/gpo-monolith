@@ -4,7 +4,14 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { withChangeLog } from '../changelog/write.js';
 import type { EntityKind } from '../generated/prisma/index.js';
-import { makeContribution, issueReceipt as fixtureIssueReceipt, resetDb, seedBaseline, testPrisma } from '../test/db.js';
+import {
+  makeContribution,
+  issueReceipt as fixtureIssueReceipt,
+  resetDb,
+  seedBaseline,
+  seedCampaignName,
+  testPrisma,
+} from '../test/db.js';
 import { generateAllReport } from './all-report.js';
 import { ReportExportBlockedError } from './load-receipts.js';
 import { generateS2p2Report } from './s2p2-report.js';
@@ -72,7 +79,6 @@ describe('report-export gate (ticket 4.3)', () => {
     });
   }
 
-  const label = () => 'Green Party of Ontario';
 
   it('blocks ALL export (REP4) when a receipt is scoped to an entity that is not valid for its period', async () => {
     // CAMPAIGN during ANNUAL (baseline.periodId) is never eligible
@@ -89,7 +95,6 @@ describe('report-export gate (ticket 4.3)', () => {
           ridingNumber: 84,
           actorUserId: baseline.cfoUserId,
           reason: 'generate',
-          politicalEntityLabel: label,
         },
       ),
     ).rejects.toThrow(ReportExportBlockedError);
@@ -117,7 +122,6 @@ describe('report-export gate (ticket 4.3)', () => {
           ridingNumber: 84,
           actorUserId: baseline.cfoUserId,
           reason: 'generate',
-          politicalEntityLabel: label,
         },
       ),
     ).rejects.toThrow(ReportExportBlockedError);
@@ -136,7 +140,6 @@ describe('report-export gate (ticket 4.3)', () => {
           ridingNumber: 84,
           actorUserId: baseline.cfoUserId,
           reason: 'generate',
-          politicalEntityLabel: label,
         },
       ),
     ).rejects.toThrow(ReportExportBlockedError);
@@ -158,7 +161,6 @@ describe('report-export gate (ticket 4.3)', () => {
           ridingNumber: null,
           actorUserId: baseline.cfoUserId,
           reason: 'generate',
-          politicalEntityLabel: label,
         },
       ),
     ).rejects.toThrow(ReportExportBlockedError);
@@ -180,7 +182,6 @@ describe('report-export gate (ticket 4.3)', () => {
         ridingNumber: null,
         actorUserId: baseline.cfoUserId,
         reason: 'generate',
-        politicalEntityLabel: label,
       },
     );
 
@@ -201,6 +202,7 @@ describe('report-export gate (ticket 4.3)', () => {
         endsAt: new Date('2027-01-01T05:00:00Z'),
       },
     });
+    await seedCampaignName(prisma, electionPeriodId, 84);
     await seedReceiptInto({ entityKind: 'CAMPAIGN', ridingNumber: 84, periodId: electionPeriodId });
 
     const result = await generateAllReport(
@@ -211,7 +213,6 @@ describe('report-export gate (ticket 4.3)', () => {
         ridingNumber: 84,
         actorUserId: baseline.cfoUserId,
         reason: 'generate',
-        politicalEntityLabel: label,
       },
     );
     expect(result.rowCount).toBe(1);

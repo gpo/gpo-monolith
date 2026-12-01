@@ -99,23 +99,35 @@ test.describe('Reporting', () => {
     expect(sam).toHaveLength(1);
     expect(sam[0]!['Acceptance_Date']).toBe('03012029');
 
-    // 2. Open the riding 121 CA space, fill the label and reason, generate, and download the CSV.
+    // 2. Open the riding 121 CA space, fill the reason, generate, and download the CSV. Nothing is typed
+    //    for the entity: each row names it from Admin > Recipient names (#189).
     await page.goto('/spaces/9503/CA/entity-reports?ridingNumber=121');
     await expect(page.getByText('Period 9503 · Riding 121 · Constituency association')).toBeVisible();
-    // The label is empty and required on riding spaces.
-    await page
-      .getByRole('textbox', { name: 'Political entity label (as it should print on the file)' })
-      .fill('Riding 121 CA');
+    await expect(page.getByRole('textbox', { name: /Political entity label/ })).toHaveCount(0);
     const ca = await generateAndDownload(page, `E2E row 68 CA ${sfx}`, '3');
     expect(ca.header).toBe(ALL_HEADER);
     expect(ca.rows).toHaveLength(3);
     for (const r of ca.rows) {
       expect(r['Political_Entity_Type']).toBe('A');
-      expect(r['Political_Entity']).toBe('Riding 121 CA');
+      // the association's legal name in GPO's filing format, e.g. "121 York Simcoe"
+      expect(r['Political_Entity']).toMatch(/^121 \S/);
     }
     expect(find(ca.rows, 'Alex', 'Agency', '150.00')[0]!['Agency_Contribution']).toBe('Y');
     expect(find(ca.rows, 'Dee', 'Direct', '120.00')[0]!['Agency_Contribution']).toBe('N');
     expect(find(ca.rows, 'Sam', 'Split', '200.00')[0]!['Agency_Contribution']).toBe('Y');
+
+    // 2b. Open the every-association space for the period (#189): one file covering every riding,
+    //     each row naming its own association.
+    await page.goto('/spaces/9503/CA/entity-reports');
+    await expect(page.getByText('Period 9503 · Every constituency association (all ridings)')).toBeVisible();
+    const everyCa = await generateAndDownload(page, `E2E row 68 every CA ${sfx}`, String(ca.rows.length));
+    expect(everyCa.header).toBe(ALL_HEADER);
+    for (const r of everyCa.rows) {
+      expect(r['Political_Entity_Type']).toBe('A');
+      expect(r['Political_Entity']).toMatch(/^\d{3} \S/);
+      expect(r['Acceptance_Date']).toMatch(/^\d{8}$/);
+    }
+    expect(everyCa.rows.map((r) => r['Receipt_Number']).sort()).toEqual(ca.rows.map((r) => r['Receipt_Number']).sort());
 
     // 3. Open /spaces/9504/PARTY/entity-reports, fill the reason, generate, and download the CSV.
     await page.goto('/spaces/9504/PARTY/entity-reports');
