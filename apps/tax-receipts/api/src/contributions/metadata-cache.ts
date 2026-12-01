@@ -1,3 +1,4 @@
+import { LIVE_RECEIPT_STATUSES } from '@gpo/tax-receipts-core';
 import type { GpoMetadataDescriptive } from '@gpo/tax-receipts-core';
 import type { PrismaClient } from '../generated/prisma/index.js';
 
@@ -16,7 +17,7 @@ export async function isReceiptedOrReported(
 ): Promise<boolean> {
   const [allocation, inclusion] = await Promise.all([
     prisma.receiptAllocation.findFirst({
-      where: { contributionId, receipt: { status: 'ISSUED' } },
+      where: { contributionId, receipt: { status: { in: [...LIVE_RECEIPT_STATUSES] } } },
       select: { id: true },
     }),
     prisma.rtdInclusion.findFirst({ where: { contributionId }, select: { id: true } }),

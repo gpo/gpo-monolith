@@ -108,7 +108,7 @@ export interface ContributionListRow {
   sourceCode: string | null;
   nonDeductibleCents: number | null;
   hasReceipt: boolean;
-  /** an issued receipt on it is lost (EO status L; still valid) */
+  /** a receipt on it is LOST (EO status L; still valid) */
   hasLostReceipt: boolean;
   openValidationCount: number;
   lastSyncedAt: string | null;
@@ -227,8 +227,6 @@ export interface ContributionDetail {
       id: string;
       receiptNumber: string;
       status: string;
-      /** EO status L: still ISSUED and valid, shown as LOST (`receiptStatusLabel`) */
-      lost: boolean;
       issueDate: string;
       /** a cancelled receipt's notice (EO row 62); null when there is none */
       cancellationNotice: {

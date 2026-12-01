@@ -1,3 +1,4 @@
+import { LIVE_RECEIPT_STATUSES } from '@gpo/tax-receipts-core';
 import { assertIssuanceEnabled } from '../auth/kill-switch.js';
 import { withChangeLog } from '../changelog/write.js';
 import type { EmailStatus, Prisma, PrismaClient } from '../generated/prisma/index.js';
@@ -42,10 +43,10 @@ export interface QueueReceiptEmailsResult {
   movedToMail: { receiptId: string; receiptNumber: string; contactName: string }[];
 }
 
-/** ISSUED receipts in the space that are still to be delivered. */
+/** Live (ISSUED or LOST) receipts in the space that are still to be delivered. */
 export function undeliveredSpaceReceiptsWhere(space: SpaceKey): Prisma.ReceiptWhereInput {
   return {
-    status: 'ISSUED',
+    status: { in: [...LIVE_RECEIPT_STATUSES] },
     periodId: space.periodId,
     ridingNumber: space.ridingNumber,
     entityKind: space.entityKind,

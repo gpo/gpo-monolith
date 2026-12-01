@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Alert, Button, Group, Menu, Modal, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { api, ApiError } from '../api.js';
+import { isLiveReceipt } from '../receipt-status.js';
 
 /**
  * Per-receipt correction actions (screens.md screen 8): cancel, reissue, a
@@ -78,7 +79,7 @@ export function ReceiptActions({
     onError: (err) => setError(err instanceof ApiError ? err.message : 'That did not work.'),
   });
 
-  if (receipt.status !== 'ISSUED') return null;
+  if (!isLiveReceipt(receipt.status)) return null;
   const needsLabel = kind === 'REISSUE' || kind === 'LOST_COPY' || kind === 'CORRECTED';
 
   return (

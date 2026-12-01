@@ -104,8 +104,8 @@ describe('contributor routes (D13)', () => {
     expect(await receiptsOf()).toEqual([{ id: receiptId, receiptNumber: expect.any(String), status: 'ISSUED' }]);
 
     await withChangeLog(prisma, { userId: baseline.cfoUserId, reason: 'donor lost it' }, async (ctx) => {
-      await ctx.tx.receipt.update({ where: { id: receiptId }, data: { lost: true } });
-      await ctx.log({ subjectType: 'Receipt', subjectId: receiptId, before: { lost: false }, after: { lost: true } });
+      await ctx.tx.receipt.update({ where: { id: receiptId }, data: { status: 'LOST' } });
+      await ctx.log({ subjectType: 'Receipt', subjectId: receiptId, before: { status: 'ISSUED' }, after: { status: 'LOST' } });
     });
     expect(await receiptsOf()).toEqual([{ id: receiptId, receiptNumber: expect.any(String), status: 'LOST' }]);
   });

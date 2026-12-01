@@ -284,9 +284,9 @@ Mutates for R as a whole: creates one period, one contributor, one to three paym
 
 **Steps:**
   1. Read-only fixture. As cfo open the contributor 'Lost Lena' (9503 PARTY, $45.00) and her contribution; take the receipt id from the 'View PDF' href.
-    - expect: One receipt row, status LOST (a lost receipt stays valid and keeps its number; it is ISSUED underneath with the lost flag set).
+    - expect: One receipt row, status LOST (a lost receipt stays valid and keeps its number; its recorded status is LOST).
   2. As sysadmin open /admin/change-log, Subject type Receipt, Subject id <receipt id>.
-    - expect: An entry whose Changes cell reads 'lost' and whose dialog shows Before 'false' and After 'true', and a reprint entry (Changes 'Created') whose dialog shows a 'kind' of LOST_COPY.
+    - expect: An entry whose Changes cell reads 'status' and whose dialog shows Before 'ISSUED' and After 'LOST', and a reprint entry (Changes 'Created') whose dialog shows a 'kind' of LOST_COPY.
   3. Live. Recipe R1 to R4 with one $50 payment (own data). On the contribution page open the receipt's 'Correct' button (its accessible name is 'Correct receipt GPO-...') and choose the menu item 'Reprint as a lost-receipt copy'.
     - expect: A modal titled 'Reprint as a lost-receipt copy: GPO-...' explaining it reprints unaltered, stamped COPY, and that the receipt keeps its number, stays valid, and is not cancelled; Received-by label prefilled 'Green Party of Ontario'; Confirm disabled until a reason of 3 or more characters is filled.
   4. Fill reason 'E2E lost' and click Confirm.
@@ -295,7 +295,7 @@ Mutates for R as a whole: creates one period, one contributor, one to three paym
     - expect: On the contributor's page, the contribution's Receipts cell reads '<receipt number> LOST'.
     - expect: On /contributions, filtered to the donor, the Receipt column reads 'lost'.
   5. As sysadmin check the change log for the receipt id.
-    - expect: An entry reason 'E2E lost' whose Changes cell reads 'lost' and whose dialog shows Before 'false' and After 'true'.
+    - expect: An entry reason 'E2E lost' whose Changes cell reads 'status' and whose dialog shows Before 'ISSUED' and After 'LOST'.
 
 #### 3.2. Row 60: The lost-receipt reprint is stamped COPY on every portion
 
@@ -303,7 +303,7 @@ Mutates for R as a whole: creates one period, one contributor, one to three paym
 
 **Steps:**
   1. Recipe R1 to R4 with one payment, then the 'Reprint as a lost-receipt copy' action as in Row 59 (reason 'E2E lost copy'). Capture the POST /api/receipts/<id>/reprint response (the 201 body has reprintId) via page.waitForResponse registered before clicking Confirm. NOTE: the UI has no link to the reprint PDF, so it is read through the API.
-    - expect: Response 201 with kind LOST_COPY and lost true.
+    - expect: Response 201 with kind LOST_COPY and status LOST.
   2. GET /api/receipts/<id>/reprints/<reprintId>/pdf with page.request and extract its text.
     - expect: Text contains 'COPY' three times (one per portion) and the same receipt number as the original.
     - expect: The original receipt's own 'View PDF' text does NOT contain 'COPY'.

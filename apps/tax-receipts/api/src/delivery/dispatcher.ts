@@ -1,3 +1,4 @@
+import { isLiveReceiptStatus } from '@gpo/tax-receipts-core';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { getKillSwitch } from '../auth/kill-switch.js';
@@ -175,7 +176,7 @@ export async function dispatchPendingEmails(
 
     if (message.purpose === 'RECEIPT' && message.receiptId) {
       const receipt = await prisma.receipt.findUnique({ where: { id: message.receiptId } });
-      if (!receipt || receipt.status !== 'ISSUED') {
+      if (!receipt || !isLiveReceiptStatus(receipt.status)) {
         await prisma.emailMessage.update({
           where: { id: message.id },
           data: { status: 'FAILED', statusDetail: `receipt is ${receipt?.status ?? 'missing'}; not sent`, claimedAt: null },

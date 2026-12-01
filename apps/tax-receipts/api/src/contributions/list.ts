@@ -1,4 +1,7 @@
-import { isAgencyContribution } from '@gpo/tax-receipts-core';
+import {
+  isAgencyContribution,
+  LIVE_RECEIPT_STATUSES,
+} from '@gpo/tax-receipts-core';
 import type { EntityKind, Prisma, PrismaClient, ReceivedBy } from '../generated/prisma/index.js';
 
 /**
@@ -113,8 +116,8 @@ export async function listContributions(
   if (f.hasReceipt !== undefined) {
     and.push({
       allocations: f.hasReceipt
-        ? { some: { receipt: { status: 'ISSUED' } } }
-        : { none: { receipt: { status: 'ISSUED' } } },
+        ? { some: { receipt: { status: { in: [...LIVE_RECEIPT_STATUSES] } } } }
+        : { none: { receipt: { status: { in: [...LIVE_RECEIPT_STATUSES] } } } },
     });
   }
   if (opts.ridingScope !== null) {
@@ -154,7 +157,7 @@ export async function listContributions(
       contact: true,
       leadershipContestant: true,
       payment: { include: { qomonLink: true } },
-      allocations: { where: { receipt: { status: 'ISSUED' } }, select: { id: true, receipt: { select: { lost: true } } } },
+      allocations: { where: { receipt: { status: { in: [...LIVE_RECEIPT_STATUSES] } } }, select: { id: true, receipt: { select: { status: true } } } },
     },
     orderBy: [{ acceptedAt: 'desc' }, { id: 'desc' }],
     take: limit + 1,
@@ -200,7 +203,7 @@ export async function listContributions(
     sourceCode: r.periodId === null ? null : r.sourceCode,
     nonDeductibleCents: r.periodId === null ? null : r.nonDeductibleCents,
     hasReceipt: r.allocations.length > 0,
-    hasLostReceipt: r.allocations.some((a) => a.receipt.lost),
+    hasLostReceipt: r.allocations.some((a) => a.receipt.status === 'LOST'),
     openValidationCount: countBySubject.get(r.id) ?? 0,
     lastSyncedAt: r.payment.qomonLink?.lastSyncedAt ? r.payment.qomonLink.lastSyncedAt.toISOString() : null,
   }));

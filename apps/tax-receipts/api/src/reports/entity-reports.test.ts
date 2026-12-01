@@ -86,8 +86,8 @@ describe('entity reports: listing, drift, send-to-CFO (ticket 4.5)', () => {
   it('lists a report with a lost receipt as clean immediately after generation (status L both times)', async () => {
     const receiptId = await seedReportableReceipt();
     await withChangeLog(prisma, { userId: baseline.cfoUserId, reason: 'donor lost it' }, async (ctx) => {
-      await ctx.tx.receipt.update({ where: { id: receiptId }, data: { lost: true } });
-      await ctx.log({ subjectType: 'Receipt', subjectId: receiptId, before: { lost: false }, after: { lost: true } });
+      await ctx.tx.receipt.update({ where: { id: receiptId }, data: { status: 'LOST' } });
+      await ctx.log({ subjectType: 'Receipt', subjectId: receiptId, before: { status: 'ISSUED' }, after: { status: 'LOST' } });
     });
     const result = await generateAllReport(
       { prisma, storageDir },

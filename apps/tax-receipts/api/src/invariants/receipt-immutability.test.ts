@@ -142,20 +142,26 @@ describe('database invariant 7 (ticket 3.3) rejects bad writes', () => {
     ).rejects.toThrow(/invariant 7/);
   });
 
-  it('a receipt cannot be un-flagged lost', async () => {
+  it('a LOST receipt cannot go back to ISSUED, but can still be cancelled', async () => {
     const { receiptId } = await seedIssuedReceipt(8n);
 
     await withChangeLog(prisma, { userId: baseline.cfoUserId, reason: 'lost' }, async (ctx) => {
-      await ctx.tx.receipt.update({ where: { id: receiptId }, data: { lost: true } });
+      await ctx.tx.receipt.update({ where: { id: receiptId }, data: { status: 'LOST' } });
       await ctx.log({ subjectType: 'Receipt', subjectId: receiptId });
     });
 
     await expect(
       withChangeLog(prisma, { userId: baseline.cfoUserId, reason: 'un-lose' }, async (ctx) => {
-        await ctx.tx.receipt.update({ where: { id: receiptId }, data: { lost: false } });
+        await ctx.tx.receipt.update({ where: { id: receiptId }, data: { status: 'ISSUED' } });
         await ctx.log({ subjectType: 'Receipt', subjectId: receiptId });
       }),
     ).rejects.toThrow(/invariant 7/);
+
+    await withChangeLog(prisma, { userId: baseline.cfoUserId, reason: 'cancel' }, async (ctx) => {
+      await ctx.tx.receipt.update({ where: { id: receiptId }, data: { status: 'CANCELLED' } });
+      await ctx.log({ subjectType: 'Receipt', subjectId: receiptId });
+    });
+    expect((await prisma.receipt.findUniqueOrThrow({ where: { id: receiptId } })).status).toBe('CANCELLED');
   });
 
   it('delivery and deliveredAt remain freely mutable (logistics, not a receipt fact)', async () => {

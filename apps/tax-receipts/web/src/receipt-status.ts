@@ -1,6 +1,6 @@
-/** What a receipt's status reads as on screen. A lost receipt is still ISSUED
- *  (and valid) underneath, with `lost` set; it reads LOST (EO status L), the
- *  same as the api's `receipts/display-status.ts`. */
-export function receiptStatusLabel(receipt: { status: string; lost: boolean }): string {
-  return receipt.status === 'ISSUED' && receipt.lost ? 'LOST' : receipt.status;
+/** A receipt that is still valid: ISSUED, or LOST (issued, then reported
+ *  lost by the contributor; EO status L). Same rule as the api's
+ *  `isLiveReceiptStatus`. */
+export function isLiveReceipt(status: string): boolean {
+  return status === 'ISSUED' || status === 'LOST';
 }

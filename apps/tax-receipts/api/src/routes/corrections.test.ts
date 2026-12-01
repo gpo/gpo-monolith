@@ -271,7 +271,7 @@ describe('correction routes (corrections.md actions 4, 5, 6, 8, 9, 12)', () => {
         politicalEntityLabel: 'Green Party of Ontario',
       });
       expect(res.statusCode).toBe(201);
-      expect(res.json()).toMatchObject({ kind: 'LOST_COPY', lost: true });
+      expect(res.json()).toMatchObject({ kind: 'LOST_COPY', status: 'LOST' });
 
       const cookie = await login(...ADMIN);
       const list = await app.inject({ method: 'GET', url: `/receipts/${receiptId}/reprints`, cookies: { [cookie.name]: cookie.value } });

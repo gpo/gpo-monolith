@@ -37,12 +37,12 @@ test.describe('Issue Tax Receipt: corrections', () => {
     await page.goto('/admin/change-log');
     await page.getByLabel('Subject type').selectOption('Receipt');
     await page.getByRole('textbox', { name: 'Subject id' }).fill(lenaReceiptId);
-    // the lost flag entry is summarized by its changed field; its dialog shows false then true
-    const lenaLostRow = page.getByRole('row').filter({ has: page.getByRole('cell', { name: 'lost', exact: true }) });
+    // the status entry is summarized by its changed field; its dialog shows ISSUED then LOST
+    const lenaLostRow = page.getByRole('row').filter({ has: page.getByRole('cell', { name: 'status', exact: true }) });
     await expect(lenaLostRow).toHaveCount(1);
     const lenaLostDialog = await openChangeEntry(page, lenaLostRow);
-    await expect(changeField(lenaLostDialog, 'lost').getByRole('cell').nth(2)).toHaveText('false');
-    await expect(changeField(lenaLostDialog, 'lost').getByRole('cell').nth(3)).toHaveText('true');
+    await expect(changeField(lenaLostDialog, 'status').getByRole('cell').nth(2)).toHaveText('ISSUED');
+    await expect(changeField(lenaLostDialog, 'status').getByRole('cell').nth(3)).toHaveText('LOST');
     await lenaLostDialog.getByRole('button', { name: 'Close' }).click();
     await expect(lenaLostDialog).toBeHidden();
     // the reprint entry (kind LOST_COPY) is a creation; the kind is in its After column
@@ -132,10 +132,10 @@ test.describe('Issue Tax Receipt: corrections', () => {
     const lostEntry = page
       .getByRole('row')
       .filter({ hasText: `E2E lost ${sfx}` })
-      .filter({ has: page.getByRole('cell', { name: 'lost', exact: true }) });
+      .filter({ has: page.getByRole('cell', { name: 'status', exact: true }) });
     await expect(lostEntry).toHaveCount(1);
     const lostDialog = await openChangeEntry(page, lostEntry);
-    await expect(changeField(lostDialog, 'lost').getByRole('cell').nth(2)).toHaveText('false');
-    await expect(changeField(lostDialog, 'lost').getByRole('cell').nth(3)).toHaveText('true');
+    await expect(changeField(lostDialog, 'status').getByRole('cell').nth(2)).toHaveText('ISSUED');
+    await expect(changeField(lostDialog, 'status').getByRole('cell').nth(3)).toHaveText('LOST');
   });
 });

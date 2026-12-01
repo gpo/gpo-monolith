@@ -213,11 +213,11 @@ describe('ALL report generator (ticket 4.1)', () => {
     expect(row).toContain(',I,Y,N,A,');
   });
 
-  it('files an issued receipt flagged lost as status L (O41, EO spec column D)', async () => {
+  it('files a LOST receipt as status L (O41, EO spec column D)', async () => {
     const { receiptId } = await seedReportableReceipt({ amountCents: 4_000 });
     await withChangeLog(prisma, { userId: baseline.cfoUserId, reason: 'donor lost the receipt' }, async (ctx) => {
-      await ctx.tx.receipt.update({ where: { id: receiptId }, data: { lost: true } });
-      await ctx.log({ subjectType: 'Receipt', subjectId: receiptId, before: { lost: false }, after: { lost: true } });
+      await ctx.tx.receipt.update({ where: { id: receiptId }, data: { status: 'LOST' } });
+      await ctx.log({ subjectType: 'Receipt', subjectId: receiptId, before: { status: 'ISSUED' }, after: { status: 'LOST' } });
     });
 
     const result = await generateAllReport(

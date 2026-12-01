@@ -30,7 +30,11 @@ export type ReceivedBy = z.infer<typeof ReceivedBy>;
 export const ContributorType = z.enum(['INDIVIDUAL']);
 export type ContributorType = z.infer<typeof ContributorType>;
 
-export const ReceiptStatus = z.enum(['ISSUED', 'CANCELLED', 'VOID']);
+/** LOST is a receipt the contributor lost (EO status L, evaluation row 59).
+ *  It is still a valid, issued receipt: it counts toward allocations,
+ *  contribution limits, and reports exactly as ISSUED does
+ *  (`isLiveReceiptStatus`). */
+export const ReceiptStatus = z.enum(['ISSUED', 'LOST', 'CANCELLED', 'VOID']);
 export type ReceiptStatus = z.infer<typeof ReceiptStatus>;
 
 export const ReceiptDelivery = z.enum(['EMAIL', 'MAIL']);

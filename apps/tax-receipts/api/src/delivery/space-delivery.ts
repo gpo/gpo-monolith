@@ -1,4 +1,8 @@
-import { stageIndex, type SpaceStage } from '@gpo/tax-receipts-core';
+import {
+  stageIndex,
+  type SpaceStage,
+  LIVE_RECEIPT_STATUSES,
+} from '@gpo/tax-receipts-core';
 import type { PrismaClient } from '../generated/prisma/index.js';
 import { getOrCreateSpaceState, moveSpaceStage, type SpaceKey } from '../space/space-state.js';
 import { LIVE_EMAIL_STATUSES, undeliveredSpaceReceiptsWhere } from './outbox.js';
@@ -22,7 +26,7 @@ export async function advanceSpaceStage(prisma: PrismaClient, space: SpaceKey, t
 export async function advanceSpaceIfDelivered(prisma: PrismaClient, space: SpaceKey): Promise<void> {
   const [issued, undelivered] = await Promise.all([
     prisma.receipt.count({
-      where: { status: 'ISSUED', periodId: space.periodId, ridingNumber: space.ridingNumber, entityKind: space.entityKind },
+      where: { status: { in: [...LIVE_RECEIPT_STATUSES] }, periodId: space.periodId, ridingNumber: space.ridingNumber, entityKind: space.entityKind },
     }),
     prisma.receipt.count({ where: undeliveredSpaceReceiptsWhere(space) }),
   ]);
@@ -71,7 +75,7 @@ export interface SpaceDeliverySummary {
 export async function getSpaceDeliverySummary(prisma: PrismaClient, space: SpaceKey): Promise<SpaceDeliverySummary> {
   const receipts = await prisma.receipt.findMany({
     where: {
-      status: 'ISSUED',
+      status: { in: [...LIVE_RECEIPT_STATUSES] },
       numberSource: 'SEQUENCE',
       periodId: space.periodId,
       ridingNumber: space.ridingNumber,

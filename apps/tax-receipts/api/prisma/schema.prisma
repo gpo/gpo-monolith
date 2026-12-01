@@ -46,6 +46,9 @@ enum ContributorType {
 
 enum ReceiptStatus {
   ISSUED
+  /// EO status L: issued, then reported lost by the contributor. Still a
+  /// valid receipt everywhere ISSUED is (allocations, limits, reports).
+  LOST
   CANCELLED
   VOID
 }
@@ -461,8 +464,6 @@ model Receipt {
   receiptNumber       String              @unique
   numberSource        ReceiptNumberSource @default(SEQUENCE)
   status              ReceiptStatus       @default(ISSUED)
-  /// EO status L; reprints are stamped "Copy"
-  lost                Boolean             @default(false)
   replacedById        String?             @unique
   /// a split reissues one cancelled receipt as several, so this is not unique;
   /// replacedById names the primary replacement

@@ -1,8 +1,9 @@
+import { isLiveReceiptStatus } from '@gpo/tax-receipts-core';
 import type { ArtifactStoreDeps } from '../artifacts/store.js';
 import { storeArtifact } from '../artifacts/store.js';
 import { withChangeLog } from '../changelog/write.js';
 import { receiptEntityLabel } from '../leadership/contestants.js';
-import type { ReceiptReprint, ReceiptReprintKind } from '../generated/prisma/index.js';
+import type { ReceiptReprint, ReceiptReprintKind, ReceiptStatus } from '../generated/prisma/index.js';
 import { ReceiptNotFoundError, TerminalReceiptError } from '../receipts/errors.js';
 import { receiptPrintedFields } from '../receipts/combined.js';
 import { renderReceiptPdf } from '../receipts/pdf.js';
@@ -13,10 +14,11 @@ import { getReceiptSettings } from '../receipts/settings.js';
  * PDF for an issued receipt WITHOUT cancelling it.
  *
  *  - LOST_COPY: the donor lost the receipt. It is reprinted unaltered and
- *    marked as a copy on all three portions, and the original is flagged
- *    `lost` (EO status L; the ALL report then files it as L, open-questions
- *    O41). It stays status ISSUED, since it is still valid, and screens show
- *    it as LOST (`receipts/display-status.ts`).
+ *    marked as a copy on all three portions, and the original's status moves
+ *    from ISSUED to LOST (EO status L, evaluation row 59; the ALL report then
+ *    files it as L, open-questions O41). LOST is still a valid receipt: it
+ *    counts everywhere ISSUED does (`isLiveReceiptStatus`), and it can be
+ *    reprinted again.
  *  - CORRECTED: the donor's name was misspelled and nothing else is wrong. The
  *    receipt is regenerated with the corrected spelling. Only a non-material
  *    fix qualifies: anything that changes who the donor is, or the amount,
@@ -63,7 +65,8 @@ export interface ReprintResult {
   receiptId: string;
   artifactId: string;
   kind: ReceiptReprintKind;
-  lost: boolean;
+  /** the receipt's status after the reprint: LOST after a lost copy */
+  status: ReceiptStatus;
 }
 
 function normalizeName(name: string): string {
@@ -113,7 +116,7 @@ export async function reprintReceipt(deps: ArtifactStoreDeps, input: ReprintInpu
     },
   });
   if (!receipt) throw new ReceiptNotFoundError(input.receiptId);
-  if (receipt.status !== 'ISSUED') throw new TerminalReceiptError(receipt.id, receipt.status);
+  if (!isLiveReceiptStatus(receipt.status)) throw new TerminalReceiptError(receipt.id, receipt.status);
   if (receipt.numberSource === 'FOREIGN') {
     throw new ReprintNotAllowedError(
       `receipt ${receipt.receiptNumber} was issued outside the tool (a foreign or EO-stock number); there is no PDF to reproduce`,
@@ -181,9 +184,9 @@ export async function reprintReceipt(deps: ArtifactStoreDeps, input: ReprintInpu
           createdByUserId: input.actorUserId,
         },
       });
-      if (input.kind === 'LOST_COPY' && !receipt.lost) {
-        await ctx.tx.receipt.update({ where: { id: receipt.id }, data: { lost: true } });
-        await ctx.log({ subjectType: 'Receipt', subjectId: receipt.id, before: { lost: false }, after: { lost: true } });
+      if (input.kind === 'LOST_COPY' && receipt.status === 'ISSUED') {
+        await ctx.tx.receipt.update({ where: { id: receipt.id }, data: { status: 'LOST' } });
+        await ctx.log({ subjectType: 'Receipt', subjectId: receipt.id, before: { status: 'ISSUED' }, after: { status: 'LOST' } });
       }
       await ctx.log({
         subjectType: 'Receipt',
@@ -199,6 +202,6 @@ export async function reprintReceipt(deps: ArtifactStoreDeps, input: ReprintInpu
     receiptId: receipt.id,
     artifactId: artifact.id,
     kind: reprint.kind,
-    lost: receipt.lost || input.kind === 'LOST_COPY',
+    status: input.kind === 'LOST_COPY' ? 'LOST' : receipt.status,
   };
 }

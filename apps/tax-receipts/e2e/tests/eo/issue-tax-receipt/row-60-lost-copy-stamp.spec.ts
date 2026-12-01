@@ -47,12 +47,12 @@ test.describe('Issue Tax Receipt: corrections', () => {
     );
     await confirm.click();
     const response = await reprintResponse;
-    // expect: 201 with kind LOST_COPY and lost true
+    // expect: 201 with kind LOST_COPY and status LOST
     expect(response.status()).toBe(201);
     const body = await response.json();
     const reprint = body.data ?? body;
     expect(reprint.kind).toBe('LOST_COPY');
-    expect(JSON.stringify(body)).toMatch(/"lost":\s*true/);
+    expect(JSON.stringify(body)).toMatch(/"status":\s*"LOST"/);
     const reprintId: string = reprint.reprintId ?? reprint.id;
     expect(reprintId).toBeTruthy();
     await expect(dialog.getByText('Copy generated; the receipt is now LOST.')).toBeVisible();
