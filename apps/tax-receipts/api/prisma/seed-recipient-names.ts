@@ -1,5 +1,6 @@
 import type { PrismaClient } from '../src/generated/prisma/index.js';
 import { setAssociationName, setCampaignName } from '../src/receipts/recipient.js';
+import { getReceiptSettings, setPartyCfoSignatory } from '../src/receipts/settings.js';
 
 /**
  * Every riding's association, and every riding's campaign in every election
@@ -33,4 +34,18 @@ export async function ensureRecipientNames(prisma: PrismaClient, cfoUserId: stri
     }
   }
   console.log(`  recorded ${added} association and campaign names`);
+}
+
+/** A placeholder party CFO signs fixture Notices of Cancellation (#187), so
+ *  the notice can be generated on a fresh database. The real name and phone
+ *  are entered under Admin > Receipts. An existing signatory is kept. */
+export async function ensureNoticeSignatory(prisma: PrismaClient, cfoUserId: string): Promise<void> {
+  const settings = await getReceiptSettings(prisma);
+  if (settings.partyCfoName && settings.partyCfoPhone) return;
+  await setPartyCfoSignatory(
+    prisma,
+    { userId: cfoUserId, reason: 'fixture: Notice of Cancellation signatory' },
+    { partyCfoName: 'Fixture Party CFO', partyCfoPhone: '416-555-0100' },
+  );
+  console.log('Notice of Cancellation signatory (#187): Fixture Party CFO, 416-555-0100');
 }

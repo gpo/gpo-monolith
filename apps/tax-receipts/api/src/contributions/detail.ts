@@ -101,9 +101,15 @@ export interface ContributionDetail {
       /** the recipient the receipt printed; null on a receipt issued before
        *  recipients were recorded */
       recipientName: string | null;
-      /** a cancelled receipt's notice (EO row 62); null when there is none */
-      cancellationNotice: {
-        /** the latest email of it to the donor, if any */
+      /** a cancelled receipt's documents (EO row 62, #187); null unless the
+       *  receipt is cancelled */
+      cancellation: {
+        /** whether the stamped CANCELLED copy exists (not for a receipt that
+         *  had no PDF) */
+        hasCancelledCopy: boolean;
+        /** the newest Notice of Cancellation, if one was generated */
+        notice: { id: string; reasonCategory: string; createdAt: string } | null;
+        /** the latest email of the notice to the donor, if any */
         email: { status: string; toAddress: string; queuedAt: string; simulated: boolean } | null;
       } | null;
     };
@@ -164,6 +170,11 @@ export async function getContributionDetail(
           receipt: {
             include: {
               eoForms: { where: { kind: 'CANCELLATION', artifactId: { not: null } }, select: { id: true } },
+              cancellationNotices: {
+                orderBy: { createdAt: 'desc' },
+                take: 1,
+                select: { id: true, reasonCategory: true, createdAt: true },
+              },
               emailMessages: { where: { purpose: 'CANCELLATION' }, orderBy: { queuedAt: 'desc' }, take: 1 },
             },
           },
@@ -286,10 +297,18 @@ export async function getContributionDetail(
         status: a.receipt.status,
         issueDate: a.receipt.issueDate.toISOString(),
         recipientName: a.receipt.recipientName,
-        cancellationNotice:
-          a.receipt.eoForms.length === 0
+        cancellation:
+          a.receipt.status !== 'CANCELLED'
             ? null
             : {
+                hasCancelledCopy: a.receipt.eoForms.length > 0,
+                notice: a.receipt.cancellationNotices[0]
+                  ? {
+                      id: a.receipt.cancellationNotices[0].id,
+                      reasonCategory: a.receipt.cancellationNotices[0].reasonCategory,
+                      createdAt: a.receipt.cancellationNotices[0].createdAt.toISOString(),
+                    }
+                  : null,
                 email: a.receipt.emailMessages[0]
                   ? {
                       status: a.receipt.emailMessages[0].status,

@@ -14,7 +14,7 @@ Logins (all @gpo.test, password change-me-please-12345): sysadmin (creates perio
 
 ## Reading PDFs
 
-`pdfText(download)` takes a Playwright `Download`. The "View PDF", "Cancellation notice" links open `/api/receipts/<receiptId>/pdf` and `/api/receipts/<receiptId>/cancellation-notice` with target=_blank, and may open a viewer tab instead of downloading. The reliable way is to read the link's href, then `const res = await page.request.get(href)` (it carries the session cookie) and parse `await res.body()`. The generator should add a small helper in `tests/helpers.ts`, `pdfTextFromBuffer(buf)`, that does what `pdfText` does for a Buffer. Where a download event does fire, `pdfText(download)` is fine. Either way assertions are on the extracted text.
+`pdfText(download)` takes a Playwright `Download`. The "View PDF", "Cancelled copy", and "Notice of Cancellation" links open `/api/receipts/<receiptId>/pdf`, `/api/receipts/<receiptId>/cancelled-copy`, and `/api/receipts/<receiptId>/cancellation-notice` with target=_blank, and may open a viewer tab instead of downloading. The reliable way is to read the link's href, then `const res = await page.request.get(href)` (it carries the session cookie) and parse `await res.body()`. The generator should add a small helper in `tests/helpers.ts`, `pdfTextFromBuffer(buf)`, that does what `pdfText` does for a Buffer. Where a download event does fire, `pdfText(download)` is fine. Either way assertions are on the extracted text.
 
 PDF text facts (from api/src/receipts/pdf.ts): the receipt prints, per copy, "Issue Date: YYYY-MM-DD" (UTC date), "Received on: YYYY-MM-DD" (or "YYYY-MM-DD to YYYY-MM-DD" for a combined receipt), "Eligible Amount: $80.00", "Contribution Type: Monetary" or "Goods and Services", "Received By: <label>", "Receipt No: GPO-00######", "Received from:" then the donor name and address UPPER-CASED (postal code printed without its space, for example "K1A0B1"), plus template text "This is your Official Receipt for income tax purposes.", "Authorized Signature", and "Green Party of Ontario". A reissued receipt adds "This cancels and replaces receipt #GPO-...", a lost-receipt reprint adds "COPY", and the cancelled copy is watermarked "CANCELLED" on each of its three portions. Under the contributor-type layout "Contributor Type: Individual" is added. Dates in assertions are computed in UTC, for example `new Date().toISOString().slice(0, 10)`.
 
@@ -331,23 +331,27 @@ Mutates for R as a whole: creates one period, one contributor, one to three paym
   4. As sysadmin check /admin/change-log for the receipt id.
     - expect: Entries with reason 'E2E cancel' (the cancel logs more than one); the one whose Changes cell lists 'status' has a dialog showing Before 'ISSUED' and After 'CANCELLED'.
 
-#### 3.4. Row 62: Cancellation notice opens the CANCELLED copy and Email to donor queues it
+#### 3.4. Row 62: the Notice of Cancellation is generated, kept apart from the CANCELLED copy, and emailed
 
 **File:** `tests/eo/issue-tax-receipt/row-62-cancellation-notice.spec.ts`
 
 **Steps:**
   1. Recipe R1 to R4 with one $50 payment (the contributor has an email on file). As cfo cancel the receipt as in Row 61 (reason 'E2E cancel'). Close the modal.
-    - expect: The row shows 'View PDF', a 'Cancellation notice' link, and an 'Email to donor' button (it appears only with an email on file and the Correct receipts permission).
-  2. Take the 'Cancellation notice' href (/api/receipts/<id>/cancellation-notice), fetch it with page.request, and extract text.
+    - expect: The row shows 'View PDF', a 'Cancelled copy' link, 'No Notice of Cancellation yet', and a 'Generate notice' button, but no 'Email to donor' button (nothing to email until the notice exists).
+  2. Take the 'Cancelled copy' href (/api/receipts/<id>/cancelled-copy), fetch it with page.request, and extract text.
     - expect: Status 200 PDF whose text contains 'CANCELLED' three times (once on each portion) and the cancelled receipt's number.
-  3. Click 'Email to donor'.
-    - expect: Modal 'Email the cancellation notice: GPO-...' stating it queues an email to the contributor's address; fields Subject (prefilled 'Your tax receipt has been cancelled'), Letter, 'Reason (required)'; 'Queue email' disabled until Letter and a reason of 3 or more characters are filled.
-  4. Fill Letter 'Your receipt was cancelled; the cancelled copy is attached.' and reason 'E2E notice', click 'Queue email'.
+  3. Click 'Generate notice'.
+    - expect: Modal 'Notice of Cancellation: GPO-...' showing the facts Cedar fills in ('Issued by Green Party of Ontario: $50.00 (monetary)') and 'Signed by <party CFO>, party CFO' (the fixture seed records a placeholder signatory).
+    - Choose 'Contribution from an ineligible source', fill Explanation 'The contribution came from a corporation. <S>', tick 'A refund cheque is enclosed', fill the reason, and click 'Generate notice'.
+    - expect: The modal closes and the row shows a 'Notice of Cancellation' link (/api/receipts/<id>/cancellation-notice). Its PDF text holds every field of EO's sample form: the party's name and address, the contributor's name, email, and address, 'Receipt number GPO-...', 'Issued by Green Party of Ontario', 'Amount of contribution $50.00', 'Form of contribution Monetary', 'Date contribution accepted 2024-01-10', the reason categories and explanation, the enclosures, and the party CFO's block. It is not the stamped receipt (no 'CANCELLED').
+  4. Click 'Email to donor'.
+    - expect: Modal 'Email the Notice of Cancellation: GPO-...' stating it queues an email to the contributor's address with the Notice of Cancellation attached; fields Subject (prefilled 'Your tax receipt has been cancelled'), Letter, 'Reason (required)'; 'Queue email' disabled until Letter and a reason of 3 or more characters are filled.
+  5. Fill Letter 'Your receipt was cancelled; the notice is attached.' and reason 'E2E notice', click 'Queue email'.
     - expect: The modal closes and the row now shows 'queued to iris.<S>@e2e.test' (it later changes to 'sent to ... (simulated)'); the 'Email to donor' button is gone (a notice is emailed once).
-  5. Sign in as sysadmin, open /admin/emails, set the Kind filter to 'Cancellation notice' and Search for the contributor's email.
+  6. Sign in as sysadmin, open /admin/emails, set the Kind filter to 'Cancellation notice' and Search for the contributor's email.
     - expect: A row for 'Iris Issuer<S>', 'Receipt GPO-...', 'Your tax receipt has been cancelled', status SENT and SIMULATED (the background sender picks it up within seconds; use 'Send queued now' then Refresh if still QUEUED).
-  6. Click the row.
-    - expect: Detail shows Provider dev, 'Attached receipt PDF', and the letter text 'Re: Receipt GPO-...' with the typed letter.
+  7. Click the row.
+    - expect: Detail shows Provider dev, 'Attached: GPO-...-notice-of-cancellation.pdf, GPO-...-cancelled.pdf', and the letter text 'Re: Receipt GPO-...' with the typed letter.
 
 #### 3.5. Row 63: Reissue replaces a receipt and says 'This cancels and replaces receipt #...'
 

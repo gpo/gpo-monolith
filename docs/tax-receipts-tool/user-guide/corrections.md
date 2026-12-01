@@ -90,7 +90,7 @@ designates, and receipt administrators hold):
 
 | Action | What it does | Receipt cancelled? |
 |---|---|---|
-| **Cancel this receipt** | Cancels it and stores a watermarked cancellation notice. The amount can be receipted again. If it was RTD-reported, a DC-1A is queued. | Yes |
+| **Cancel this receipt** | Cancels it and stores a copy stamped CANCELLED. Then generate its [Notice of Cancellation](#notice-of-cancellation) for the donor. The amount can be receipted again. If it was RTD-reported, a DC-1A is queued. | Yes |
 | **Reissue this receipt** | Cancels it and issues a replacement from current data: the contributor's name and address as they are now on file (for example, after an address fix or a name change), marked as cancelling and replacing the original. The cancelled original keeps the name and address it was issued with. | Yes |
 | **Reprint as a lost-receipt copy** | Reprints the receipt unchanged, marked COPY and Duplicate Copy on all three portions, and changes its status from ISSUED to LOST. It keeps its number and stays valid, can still be cancelled or reissued, and files as `L` in the ALL report. | No |
 | **Fix the spelling of the donor name** | Regenerates the receipt with a corrected spelling. Only a small spelling fix of the same person qualifies (a few characters); anything bigger is a reissue. | No |
@@ -100,14 +100,10 @@ still be fixed); reissuing is not, since it issues a new number.
 
 ## After a correction
 
-- **Donor notices.** A cancelled receipt's row on the contribution shows
-  **Cancellation notice**, which opens the cancelled copy, stamped
-  CANCELLED on all three portions, to print and mail. With *Correct receipts* and an email address on file,
-  **Email to donor** queues it through the email outbox with a letter you
-  write (subject, letter, and reason); the row then shows the email's
-  status. A notice is emailed once; if that email bounces or fails, the
-  button returns. Nothing is sent automatically when a receipt is
-  cancelled. A replacement receipt is an ordinary issued receipt, so it
+- **Donor notices.** Generate the cancelled receipt's
+  [Notice of Cancellation](#notice-of-cancellation) and send it to the
+  donor. Nothing is sent automatically when a receipt is cancelled. A
+  replacement receipt is an ordinary issued receipt, so it
   goes out through the space's normal [delivery](delivering-receipts.md).
 - **Owed to EO.** Work through the Owed to EO queue: send EO the DC-1A or
   return note, then resolve the item. The tool can produce the DC-1A form
@@ -117,3 +113,46 @@ still be fixed); reissuing is not, since it issues a new number.
   shows as [dirty](entity-reports.md#dirty-reports), so you know exactly
   which ones to regenerate and re-send.
 - **Qomon.** After a merge, merge the contacts in Qomon too.
+
+## Notice of Cancellation
+
+When a cancelled receipt's contributor copy can't be recovered, the party
+CFO sends the contributor a Notice of Cancellation, within 30 days of
+learning the contribution is ineligible, and a copy of each notice goes to
+EO with the financial statements. Cedar produces it on EO's sample form.
+
+A cancelled receipt's row on the contribution shows:
+
+- **Cancelled copy**: the receipt itself, stamped CANCELLED on all three
+  portions. It is a different document from the notice and stays available
+  on its own.
+- **Notice of Cancellation**, once generated (until then, "No Notice of
+  Cancellation yet").
+
+To generate it (needs *Correct receipts*), choose **Generate notice**.
+Cedar fills in the party's name and address; the contributor's name,
+email, and address; the cancelled receipt's number, the entity that issued
+it, the amount and form of the contribution, and the dates it was accepted
+and the receipt issued. You choose:
+
+- the **reason**: contribution from an ineligible source, over-contribution,
+  correction to the original receipt, lost original receipt, or other;
+- an **explanation**, which prints on the notice;
+- whether a **refund cheque** is enclosed;
+- whether the **replacement receipt** is enclosed (only for a receipt that
+  was reissued; its number prints on the notice);
+- a **reason** for the change log.
+
+The party CFO signs every notice, for every entity, with the authorized
+signature the receipts print. Their name and phone come from
+[Admin > Receipts](administration.md#notice-of-cancellation-signatory); a notice cannot be
+generated until both are recorded. Each notice is kept with the receipt.
+Generating it again (**New notice**) records a corrected notice; the newest
+is the receipt's notice, and the earlier ones are kept.
+
+With an email address on file, **Email to donor** queues the notice
+through the email outbox, with the stamped copy attached as well, and a
+letter you write (subject, letter, and reason); the row then shows the
+email's status. A notice is emailed once; if that email bounces or fails,
+the button returns. Without an email address, open the notice and mail
+it.

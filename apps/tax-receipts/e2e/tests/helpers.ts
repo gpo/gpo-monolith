@@ -64,7 +64,7 @@ export async function pdfText(download: Download): Promise<string> {
 }
 
 /** The text of a PDF fetched directly, e.g. `(await page.request.get(href)).body()`
- *  for a "View PDF" or "Cancellation notice" link that opens in a new tab. */
+ *  for a "View PDF", "Cancelled copy", or "Notice of Cancellation" link that opens in a new tab. */
 export async function pdfTextFromBuffer(data: Buffer): Promise<string> {
   const parser = new PDFParse({ data: new Uint8Array(data) });
   try {

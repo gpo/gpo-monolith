@@ -5,7 +5,15 @@ import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { cancelReceipt, previewReceiptCorrection, reissueReceipt } from '../corrections/cancel.js';
-import { findCancellationNotice, queueCancellationNoticeEmail } from '../corrections/cancellation-notice.js';
+import { findCancelledCopy, queueCancellationNoticeEmail } from '../corrections/cancellation-notice.js';
+import {
+  CANCELLATION_REASONS,
+  findLatestCancellationNotice,
+  generateCancellationNotice,
+  listCancellationNotices,
+  loadNoticeFacts,
+} from '../corrections/notice-of-cancellation.js';
+import { getReceiptSettings } from '../receipts/settings.js';
 import { recordForeignReceipt } from '../receipts/foreign.js';
 import { issueCombinedReceipt, issueReceipt } from '../receipts/issue.js';
 import type { SessionUser } from '../plugins/auth.js';
@@ -24,9 +32,11 @@ import type { SessionUser } from '../plugins/auth.js';
  * corrections.md actions 1/2) are gated on `correct`: they act on existing
  * money rather than originating a new receipt.
  *
- * A cancelled receipt's notice (EO evaluation row 62) is readable like the
- * receipt PDF (`GET /receipts/:id/cancellation-notice`); emailing it to the
- * donor is gated on `correct`, the same function that cancelled it.
+ * A cancelled receipt has two documents (EO evaluation row 62, #187): its
+ * stamped CANCELLED copy (`GET /receipts/:id/cancelled-copy`) and its Notice
+ * of Cancellation (`GET /receipts/:id/cancellation-notice`), both readable
+ * like the receipt PDF. Generating the notice and emailing it to the donor
+ * are gated on `correct`, the same function that cancelled the receipt.
  */
 export async function receiptRoutes(
   app: FastifyInstance,
@@ -227,26 +237,107 @@ export async function receiptRoutes(
     },
   });
 
+  async function sendPdf(reply: import('fastify').FastifyReply, uri: string, filename: string) {
+    const bytes = await readFile(path.join(opts.storageDir, uri));
+    return reply
+      .header('content-type', 'application/pdf')
+      .header('content-disposition', `inline; filename="${filename}"`)
+      .send(bytes);
+  }
+
+  r.route({
+    method: 'GET',
+    url: '/receipts/:id/cancelled-copy',
+    schema: { params: z.object({ id: z.string() }) },
+    handler: async (request, reply) => {
+      if (!request.user) return reply.code(401).send({ error: 'authentication required' });
+      if (!request.ability.can('read', 'Receipt')) {
+        return reply.code(403).send({ error: 'not permitted to read receipts' });
+      }
+      const receipt = await app.prisma.receipt.findUnique({ where: { id: request.params.id } });
+      const copy = receipt ? await findCancelledCopy(app.prisma, receipt.id) : null;
+      if (!receipt || !copy?.artifact) return reply.code(404).send({ error: 'not found' });
+      return sendPdf(reply, copy.artifact.uri, `${receipt.receiptNumber}-cancelled.pdf`);
+    },
+  });
+
   r.route({
     method: 'GET',
     url: '/receipts/:id/cancellation-notice',
     schema: { params: z.object({ id: z.string() }) },
     handler: async (request, reply) => {
-      const user = request.user as SessionUser | undefined;
-      if (!user) return reply.code(401).send({ error: 'authentication required' });
+      if (!request.user) return reply.code(401).send({ error: 'authentication required' });
       if (!request.ability.can('read', 'Receipt')) {
         return reply.code(403).send({ error: 'not permitted to read receipts' });
       }
-
       const receipt = await app.prisma.receipt.findUnique({ where: { id: request.params.id } });
-      const notice = receipt ? await findCancellationNotice(app.prisma, receipt.id) : null;
-      if (!receipt || !notice?.artifact) return reply.code(404).send({ error: 'not found' });
+      const notice = receipt ? await findLatestCancellationNotice(app.prisma, receipt.id) : null;
+      if (!receipt || !notice) return reply.code(404).send({ error: 'not found' });
+      return sendPdf(reply, notice.artifact.uri, `${receipt.receiptNumber}-notice-of-cancellation.pdf`);
+    },
+  });
 
-      const bytes = await readFile(path.join(opts.storageDir, notice.artifact.uri));
-      return reply
-        .header('content-type', 'application/pdf')
-        .header('content-disposition', `inline; filename="${receipt.receiptNumber}-cancelled.pdf"`)
-        .send(bytes);
+  /** What the notice will carry: Cedar's facts from the receipt, the party
+   *  CFO who signs it, and the notices already recorded. */
+  r.route({
+    method: 'GET',
+    url: '/receipts/:id/cancellation-notice/draft',
+    schema: { params: z.object({ id: z.string() }) },
+    handler: async (request, reply) => {
+      if (!request.user) return reply.code(401).send({ error: 'authentication required' });
+      if (!request.ability.can('read', 'Receipt')) {
+        return reply.code(403).send({ error: 'not permitted to read receipts' });
+      }
+      const facts = await loadNoticeFacts(app.prisma, request.params.id);
+      const settings = await getReceiptSettings(app.prisma);
+      const notices = await listCancellationNotices(app.prisma, facts.receiptId);
+      return reply.send({
+        facts: {
+          ...facts,
+          acceptedFrom: facts.acceptedFrom.toISOString(),
+          acceptedThrough: facts.acceptedThrough.toISOString(),
+          issueDate: facts.issueDate.toISOString(),
+        },
+        signatory: { name: settings.partyCfoName, phone: settings.partyCfoPhone },
+        notices: notices.map((n) => ({
+          id: n.id,
+          reasonCategory: n.reasonCategory,
+          explanation: n.explanation,
+          refundChequeEnclosed: n.refundChequeEnclosed,
+          replacementReceiptEnclosed: n.replacementReceiptEnclosed,
+          replacementReceiptNumber: n.replacementReceiptNumber,
+          signedByName: n.signedByName,
+          signedOn: n.signedOn.toISOString(),
+          createdAt: n.createdAt.toISOString(),
+        })),
+      });
+    },
+  });
+
+  r.route({
+    method: 'POST',
+    url: '/receipts/:id/cancellation-notice',
+    schema: {
+      params: z.object({ id: z.string() }),
+      body: z.object({
+        reasonCategory: z.enum(CANCELLATION_REASONS),
+        explanation: z.string().trim().min(1).max(2000),
+        refundChequeEnclosed: z.boolean(),
+        replacementReceiptEnclosed: z.boolean(),
+        reason: z.string().trim().min(3),
+      }),
+    },
+    handler: async (request, reply) => {
+      const user = request.user as SessionUser | undefined;
+      if (!user) return reply.code(401).send({ error: 'authentication required' });
+      if (!request.ability.can('correct', 'Receipt')) {
+        return reply.code(403).send({ error: 'not permitted to correct receipts' });
+      }
+      const notice = await generateCancellationNotice(
+        { prisma: app.prisma, storageDir: opts.storageDir },
+        { receiptId: request.params.id, actorUserId: user.id, ...request.body },
+      );
+      return reply.code(201).send({ id: notice.id, receiptId: notice.receiptId });
     },
   });
 

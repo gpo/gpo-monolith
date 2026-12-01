@@ -240,9 +240,13 @@ export interface ContributionDetail {
       issueDate: string;
       /** the recipient it printed; null on one issued before it was recorded */
       recipientName: string | null;
-      /** a cancelled receipt's notice (EO row 62); null when there is none */
-      cancellationNotice: {
-        /** the latest email of it to the donor, if any */
+      /** a cancelled receipt's documents (EO row 62, #187); null unless cancelled */
+      cancellation: {
+        /** the stamped CANCELLED copy exists */
+        hasCancelledCopy: boolean;
+        /** the newest Notice of Cancellation, if one was generated */
+        notice: { id: string; reasonCategory: CancellationReason; createdAt: string } | null;
+        /** the latest email of the notice to the donor, if any */
         email: { status: string; toAddress: string; queuedAt: string; simulated: boolean } | null;
       } | null;
     };
@@ -742,8 +746,60 @@ export interface EmailLogFilters {
 /** Receipt rendering settings (api/src/receipts/settings.ts) */
 export type ReceiptLayout = 'LEGACY' | 'CONTRIBUTOR_TYPE';
 
+/** Why a receipt was cancelled, as EO's sample Notice of Cancellation lists
+ *  the reasons (#187). */
+export type CancellationReason = 'INELIGIBLE_SOURCE' | 'OVER_CONTRIBUTION' | 'CORRECTION' | 'LOST_ORIGINAL' | 'OTHER';
+
+export const CANCELLATION_REASON_LABELS: Record<CancellationReason, string> = {
+  INELIGIBLE_SOURCE: 'Contribution from an ineligible source',
+  OVER_CONTRIBUTION: 'Over-contribution',
+  CORRECTION: 'Correction to the original receipt',
+  LOST_ORIGINAL: 'Lost original receipt',
+  OTHER: 'Other',
+};
+
+export interface CancellationNoticeDraft {
+  facts: {
+    receiptId: string;
+    receiptNumber: string;
+    contributorName: string;
+    contributorEmail: string | null;
+    contributorAddress: string[];
+    issuingEntity: string;
+    amountCents: number;
+    form: string;
+    acceptedFrom: string;
+    acceptedThrough: string;
+    issueDate: string;
+    replacementReceiptNumber: string | null;
+  };
+  signatory: { name: string; phone: string };
+  notices: Array<{
+    id: string;
+    reasonCategory: CancellationReason;
+    explanation: string;
+    refundChequeEnclosed: boolean;
+    replacementReceiptEnclosed: boolean;
+    replacementReceiptNumber: string | null;
+    signedByName: string;
+    signedOn: string;
+    createdAt: string;
+  }>;
+}
+
+export interface GenerateCancellationNoticeInput {
+  reasonCategory: CancellationReason;
+  explanation: string;
+  refundChequeEnclosed: boolean;
+  replacementReceiptEnclosed: boolean;
+  reason: string;
+}
+
 export interface ReceiptSettings {
   receiptLayout: ReceiptLayout;
+  /** the party CFO who signs every Notice of Cancellation (#187) */
+  partyCfoName: string;
+  partyCfoPhone: string;
   updatedByUserId: string | null;
   updatedAt: string | null;
 }
@@ -1296,7 +1352,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(input),
     }),
+  cancelledCopyUrl: (receiptId: string) => `${BASE}/receipts/${receiptId}/cancelled-copy`,
   cancellationNoticeUrl: (receiptId: string) => `${BASE}/receipts/${receiptId}/cancellation-notice`,
+  getCancellationNoticeDraft: (receiptId: string) =>
+    request<CancellationNoticeDraft>(`/receipts/${receiptId}/cancellation-notice/draft`),
+  generateCancellationNotice: (receiptId: string, input: GenerateCancellationNoticeInput) =>
+    request<{ id: string; receiptId: string }>(`/receipts/${receiptId}/cancellation-notice`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
   emailCancellationNotice: (receiptId: string, input: { reason: string; subject: string; body: string }) =>
     request<{ emailMessageId: string; toAddress: string }>(`/receipts/${receiptId}/cancellation-notice/email`, {
       method: 'POST',
@@ -1388,6 +1452,8 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ receiptLayout, reason }),
     }),
+  setPartyCfoSignatory: (input: { partyCfoName: string; partyCfoPhone: string; reason: string }) =>
+    request<ReceiptSettings>('/admin/receipt-settings/party-cfo', { method: 'PUT', body: JSON.stringify(input) }),
   getQomonSettings: () => request<QomonSettings>('/admin/qomon-settings'),
   setQomonSettings: (input: QomonSettingsInput) =>
     request<QomonSettings>('/admin/qomon-settings', { method: 'PUT', body: JSON.stringify(input) }),
