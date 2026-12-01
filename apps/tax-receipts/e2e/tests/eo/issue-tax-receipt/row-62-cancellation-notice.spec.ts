@@ -52,7 +52,8 @@ test.describe('Issue Tax Receipt: corrections', () => {
     expect(response.status()).toBe(200);
     expect(response.headers()['content-type']).toContain('application/pdf');
     const text = await pdfTextFromBuffer(await response.body());
-    expect(text).toContain('CANCELLED');
+    // every portion (contributor, party, EO) is stamped (EO item 5.2)
+    expect(text.split('CANCELLED').length - 1).toBe(3);
     expect(text).toContain(receiptNumber);
 
     // 3. Click 'Email to donor'.
