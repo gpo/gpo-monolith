@@ -728,7 +728,7 @@ const CASES = [
   ask: 'A cancelled receipt produces a notice that can be sent to the donor.',
   needs: 'Cancel Cara\'s receipt cancelled in row 61.',
   steps: [
-    { d: 'On Cancel Cara\'s contribution, click [[Cancellation notice]].', s: ['The receipt watermarked CANCELLED.'] },
+    { d: 'On Cancel Cara\'s contribution, click [[Cancellation notice]].', s: ['The receipt, with CANCELLED stamped on all three portions.'] },
     { d: 'Click [[Email to donor]].', s: ['Subject "Your tax receipt has been cancelled", a Letter field, and Reason.'] },
     { d: 'Letter {{Your receipt was cancelled; the cancelled copy is attached.}}, Reason {{Notify donor}}, [[Queue email]].', s: ['"queued to cancel.cara@demo.test", then "sent ... (simulated)".'] },
     { d: 'As sysadmin, [[Admin]] then [[Emails]], Kind [[Cancellation notice]].', s: ['Cara\'s email, SENT, SIMULATED. Open it: attached receipt PDF and the letter.'] },
