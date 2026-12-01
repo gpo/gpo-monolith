@@ -236,7 +236,7 @@ export async function deliveryRoutes(
   // pre-check body carries a live confirmation link (a bearer credential).
 
   const EmailStatus = z.enum(['QUEUED', 'SENDING', 'SENT', 'DELIVERED', 'DELAYED', 'BOUNCED', 'COMPLAINED', 'FAILED']);
-  const EmailPurpose = z.enum(['RECEIPT', 'PRECHECK', 'CANCELLATION']);
+  const EmailPurpose = z.enum(['RECEIPT', 'PRECHECK', 'CANCELLATION', 'PAYMENT_CONFIRMATION']);
 
   r.route({
     method: 'GET',

@@ -25,4 +25,28 @@ describe('loadEnv', () => {
   it('requires RESEND_API_KEY and EMAIL_FROM for the resend provider', () => {
     expect(() => loadEnv({ ...base, EMAIL_PROVIDER: 'resend', EMAIL_FROM: '' })).toThrow(/RESEND_API_KEY[\s\S]*EMAIL_FROM/);
   });
+
+  it('card payments default to the fake processor, and off in production', () => {
+    expect(loadEnv(base).CARD_PROCESSOR).toBe('fake');
+    expect(loadEnv({ ...base, NODE_ENV: 'production', PUBLIC_WEB_URL: 'https://example.org' }).CARD_PROCESSOR).toBe('off');
+  });
+
+  it('requires the three Stripe keys for the stripe processor', () => {
+    expect(() => loadEnv({ ...base, CARD_PROCESSOR: 'stripe' })).toThrow(
+      /STRIPE_SECRET_KEY[\s\S]*STRIPE_PUBLISHABLE_KEY[\s\S]*STRIPE_WEBHOOK_SECRET/,
+    );
+  });
+
+  it('refuses live Stripe keys unless STRIPE_LIVE_ALLOWED is true', () => {
+    const live = {
+      ...base,
+      CARD_PROCESSOR: 'stripe',
+      STRIPE_SECRET_KEY: 'sk_live_x',
+      STRIPE_PUBLISHABLE_KEY: 'pk_live_x',
+      STRIPE_WEBHOOK_SECRET: 'whsec_x',
+    };
+    expect(() => loadEnv(live)).toThrow(/STRIPE_LIVE_ALLOWED=true/);
+    expect(loadEnv({ ...live, STRIPE_LIVE_ALLOWED: 'true' }).CARD_PROCESSOR).toBe('stripe');
+    expect(loadEnv({ ...live, STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_PUBLISHABLE_KEY: 'pk_test_x' }).CARD_PROCESSOR).toBe('stripe');
+  });
 });

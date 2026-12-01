@@ -197,6 +197,90 @@ user's. A contact edit re-runs validation on that contributor's active
 contributions. `GET /contacts/settings` tells the web form which mode it is
 in. Adding and editing contributors needs the `contact.manage` permission.
 
+## Card payments (virtual terminal)
+
+Staff and riding volunteers charge a donor's card from the contributor page
+(#183). The code is `api/src/card-payments/` and `routes/card-payments.ts`;
+the modal is `web/src/components/card-payment-modal.tsx`. Card numbers go
+from Stripe's card field in the browser straight to Stripe: the tool only
+sees Stripe's ids, so it never handles card data.
+
+**Processor.** `CardProcessor` (`card-payments/processor.ts`) is the Stripe
+boundary. `StripeCardProcessor` calls Stripe's REST API with `fetch` (not the
+SDK) so each response body can be stored exactly as received, pins the API
+version, and sends an idempotency key with every create and confirm.
+`FakeCardProcessor` is an in-memory stand-in for tests, development, and
+e2e; it answers to Stripe's test payment method ids (`pm_card_visa`,
+`pm_card_chargeDeclinedFraudulent`, and so on) and plays the success webhook
+itself. `CARD_PROCESSOR` picks one (`off`, `fake`, `stripe`; `off` by
+default in production). A live Stripe key is refused at start unless
+`STRIPE_LIVE_ALLOWED=true`, so staging and the demo space can only hold
+test-mode keys.
+
+**MOTO.** The donor is usually not present, so every payment is a
+mail-order/telephone-order payment: the intent is confirmed server-side
+with `payment_method_options[card][moto]=true`. Without MOTO, Stripe can
+ask for a 3D Secure check nobody can complete; the tool treats that answer
+as a failure rather than leaving the payment hanging. Stripe enables MOTO
+on an account by request, and GPO must have it enabled before going live.
+
+**Lifecycle.** `service.ts` holds it, change-logged throughout (subject type
+`CardPayment`, with the payment and contribution rows logged as usual):
+
+1. **Start.** A `payment` (source `VIRTUAL_TERMINAL`, method `CARD`, state
+   `PENDING`), its `contribution` (status `PENDING`), and a `card_payment`
+   (idempotency key, the user who took it, their IP address and browser)
+   are saved, then the Stripe payment intent is created. If Stripe cannot
+   be reached, no intent exists and the records are voided at once.
+2. **Confirm.** The browser turns the card into a Stripe payment method and
+   the server confirms the intent. A decline cancels the intent in Stripe,
+   then voids the records, logging the decline and the fraud and retry
+   warnings the user is shown as their own change-log entries.
+3. **Settle.** Stripe's webhook (`POST /webhooks/stripe`, signature checked
+   over the raw body) confirms the records: payment `RECEIVED`,
+   contribution `ACTIVE`, and a `PAYMENT_CONFIRMATION` email queued through
+   the outbox (never a receipt; the kill switch does not hold it). The
+   webhook never creates a record. A cardholder name unlike the donor's
+   opens a `PAYMENT` work item (`CARD_NAME`) and never blocks the payment.
+4. **Sweep.** Every five minutes the api cancels in Stripe, then voids, any
+   card payment still pending after an hour, unless Stripe says it
+   succeeded, in which case it is confirmed. Cancel always comes before
+   void, so a late success cannot land on a closed record; if one does, a
+   `CARD_LATE_SUCCESS` work item opens for a refund.
+
+`PENDING` and `VOIDED` are new members of `PaymentState` and
+`ContributionStatus`. Receipting, RTD, reports, and validation read only
+`ACTIVE` contributions (and RTD only `RECEIVED` payments), so a pending row
+cannot reach any of them. The `virtual_terminal` migration lets a `PENDING`
+contribution change status (to `ACTIVE` or `VOIDED` only) and counts it
+toward invariant 1's payment sum. Card payments cannot be edited through
+Fix a payment, and nothing more can be attributed to a pending or voided
+one.
+
+**Room.** `GET /contacts/:id/card-payment-options` lists the entities open
+now (party; an association per active riding; a campaign only while an
+election period covers its riding; each active leadership contestant, by
+the same rule as validation A3) and the donor's room for each, counting
+pending contributions too. `contributionRoom` in `tax-receipts-core` groups
+gifts exactly as rule B2 does, so the room shown agrees with what B2 checks
+later. The cap is enforced in the form only; the server takes any amount,
+and B2 catches an excess. A riding-scoped user sees only their ridings'
+associations and campaigns.
+
+**Raw records.** `stripe_record` keeps every Stripe API response and
+webhook body exactly as received. A trigger refuses any update or delete.
+Reading them needs `stripeRecords.read`; *Read all records* deliberately
+does not reach them (`cannot('read', 'StripeRecord')` in
+`defineAbilitiesFor`).
+
+**Permissions.** `payment.charge` (CASL `charge Payment`) is separate from
+`payment.enter`. The migration gives it to the party CFO and receipt
+administrator roles and adds the built-in `riding_volunteer` role, which
+holds only it.
+
+Not built yet: monthly card payments, payout reconciliation (the
+`stripePayoutId` column waits for it), and refunds from the tool.
+
 ## Auth
 
 Passport local + bcrypt, stateful sessions in Postgres. Authorization is
@@ -209,9 +293,9 @@ holds permission keys (`role_permission`). Administrators create and edit
 roles under Admin, Roles, and assign them under Admin, Users. The
 permissions themselves are a fixed catalogue in `api/src/auth/permissions.ts`
 that maps each key to the CASL rules the routes check, so a new system
-function means a new catalogue entry. The ten roles the tool ships with
-(`BUILT_IN_ROLES`) are seeded by the `role_table` migration and by
-`ensureBuiltInRoles`. Built-in roles can be edited but not deleted, the
+function means a new catalogue entry. The eleven roles the tool ships with
+(`BUILT_IN_ROLES`) are seeded by the `role_table` migration (the riding
+volunteer by `virtual_terminal`) and by `ensureBuiltInRoles`. Built-in roles can be edited but not deleted, the
 system administrator role is locked, and every role write is change-logged
 under subject type `Role`. A user's permissions are reloaded on each
 request, so a role edit takes effect on the user's next request.

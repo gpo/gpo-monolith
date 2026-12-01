@@ -1,4 +1,10 @@
-import type { GpoMetadataDescriptive, PaymentMethod, PaymentSource, PaymentState } from '@gpo/tax-receipts-core';
+import type {
+  ContributionStatus,
+  GpoMetadataDescriptive,
+  PaymentMethod,
+  PaymentSource,
+  PaymentState,
+} from '@gpo/tax-receipts-core';
 import type { ChangeLogContext } from '../changelog/write.js';
 import { descriptiveToColumns } from '../contributions/metadata-cache.js';
 
@@ -48,6 +54,8 @@ export interface NewPaymentInput {
     amountCents?: number;
     acceptedAt?: Date;
     note?: string | null;
+    /** ACTIVE unless given; a card payment's starts PENDING (#183) */
+    status?: ContributionStatus;
   };
   /** already-derived descriptive fields, written onto the contribution.
    *  Left out when no period resolves yet: the contribution then imports
@@ -95,6 +103,7 @@ export async function createPaymentWithContribution(ctx: ChangeLogContext, input
     amountCents: input.contribution?.amountCents ?? input.amountCents,
     acceptedAt: input.contribution?.acceptedAt ?? input.receivedAt,
     note: input.contribution?.note ?? null,
+    status: input.contribution?.status,
     createdByUserId: input.createdByUserId ?? null,
     descriptive: input.descriptive,
   });
@@ -108,6 +117,8 @@ export interface NewContributionInput {
   amountCents: number;
   acceptedAt: Date;
   note?: string | null;
+  /** defaults to ACTIVE */
+  status?: ContributionStatus;
   createdByUserId?: string | null;
   descriptive?: GpoMetadataDescriptive;
 }
@@ -123,6 +134,7 @@ export async function createContribution(ctx: ChangeLogContext, input: NewContri
       amountCents: input.amountCents,
       acceptedAt: input.acceptedAt,
       note: input.note ?? null,
+      ...(input.status ? { status: input.status } : {}),
       correlationId: ctx.correlationId,
       createdByUserId: input.createdByUserId ?? null,
       ...(input.descriptive ? descriptiveToColumns(input.descriptive) : {}),

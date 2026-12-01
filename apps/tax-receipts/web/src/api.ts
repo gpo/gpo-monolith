@@ -66,6 +66,10 @@ export interface Me {
     fileEOForms: boolean;
     /** enter payments, and fix how a manual payment was keyed */
     enterPayments: boolean;
+    /** take a card payment through Stripe (payment.charge, #183) */
+    chargeCards: boolean;
+    /** read raw Stripe responses and webhooks (stripeRecords.read) */
+    readStripeRecords: boolean;
     /** edit a contribution's details (contribution.edit) */
     editContributions: boolean;
     /** add contributors (contact.manage) */
@@ -691,7 +695,7 @@ export interface MarkPrintBatchMailedResult {
 
 export interface EmailLogRow {
   id: string;
-  purpose: 'RECEIPT' | 'PRECHECK' | 'CANCELLATION';
+  purpose: 'RECEIPT' | 'PRECHECK' | 'CANCELLATION' | 'PAYMENT_CONFIRMATION';
   status: string;
   statusDetail: string | null;
   simulated: boolean;
@@ -1072,6 +1076,79 @@ export interface SweepRun {
   error: string | null;
 }
 
+// ---- Card payments (virtual terminal, #183) ----
+
+export interface CardPaymentConfig {
+  enabled: boolean;
+  /** "live", "test", or "fake" (no Stripe; Stripe's test card ids work) */
+  mode: 'live' | 'test' | 'fake' | null;
+  publishableKey: string | null;
+}
+
+export interface RoomFigures {
+  bucket: string;
+  /** null when no limit is configured for the bucket this year */
+  limitCents: number | null;
+  givenCents: number;
+  roomCents: number | null;
+}
+
+export interface ChargeEntityOption {
+  key: string;
+  entityKind: EntityKindKey;
+  ridingNumber: number | null;
+  leadershipContestantId: string | null;
+  label: string;
+  periodId: number;
+  periodName: string;
+  monthlyAllowed: boolean;
+  room: RoomFigures | null;
+  monthlyCapCents: number | null;
+}
+
+export interface ChargeOptions {
+  contact: {
+    id: string;
+    name: string;
+    email: string | null;
+    contributorId: string;
+    formattedAddress: FormattedAddress | null;
+    mergedIntoId: string | null;
+  };
+  year: number;
+  options: ChargeEntityOption[];
+  summary: Array<{ label: string; room: RoomFigures | null }>;
+}
+
+export type CardPaymentStatus = 'PENDING' | 'SUCCEEDED' | 'DECLINED' | 'FAILED' | 'ABANDONED';
+
+export interface CardPaymentView {
+  id: string;
+  paymentId: string;
+  status: CardPaymentStatus;
+  frequency: 'ONE_TIME' | 'MONTHLY';
+  processorMode: string;
+  stripePaymentIntentId: string | null;
+  stripeChargeId: string | null;
+  cardholderName: string | null;
+  cardholderMismatch: boolean;
+  failureCode: string | null;
+  declineCode: string | null;
+  failureMessage: string | null;
+  fraud: boolean;
+  amountCents: number | null;
+  createdAt: string;
+  settledAt: string | null;
+}
+
+export interface CardFailure {
+  type: string;
+  code: string | null;
+  declineCode: string | null;
+  message: string;
+  fraud: boolean;
+}
+
 export const api = {
   queuePartySweep: () => request<SweepRun>('/admin/sweeps', {
     method: 'POST', body: JSON.stringify({ target: { kind: 'party' }, mode: 'incremental' }),
@@ -1159,6 +1236,19 @@ export const api = {
     return request<{ data: ContactHit[] }>(`/contacts?${params.toString()}`);
   },
   contactSettings: () => request<{ source: ContactSource }>('/contacts/settings'),
+  cardPaymentConfig: () => request<CardPaymentConfig>('/card-payments/config'),
+  cardPaymentOptions: (contactId: string) => request<ChargeOptions>(`/contacts/${contactId}/card-payment-options`),
+  startCardPayment: (input: { contactId: string; optionKey: string; amountCents: number; frequency: 'ONE_TIME' | 'MONTHLY' }) =>
+    request<{ cardPayment: CardPaymentView; option: ChargeEntityOption }>('/card-payments', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  confirmCardPayment: (id: string, input: { paymentMethodId: string; cardholderName: string }) =>
+    request<{ cardPayment: CardPaymentView; failure: CardFailure | null }>(`/card-payments/${id}/confirm`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  getCardPayment: (id: string) => request<CardPaymentView>(`/card-payments/${id}`),
   getContact: (id: string) => request<ContactDetail>(`/contacts/${id}`),
   createContact: (input: NewContactInput) =>
     request<ContactRecord>('/contacts', { method: 'POST', body: JSON.stringify(input) }),

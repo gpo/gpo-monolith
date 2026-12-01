@@ -49,6 +49,7 @@ const SUBJECT_TYPES = [
   'LeadershipContestant',
   'ReceiptSettings',
   'QomonSettings',
+  'CardPayment',
 ];
 
 export function ChangeLogPage() {

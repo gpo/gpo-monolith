@@ -12,7 +12,7 @@ The tool checks contributions continuously, so problems show up the day
 they arrive rather than in a year-end pull. Clearing the queue is what
 makes a space ready to receipt.
 
-## The five queues
+## The six queues
 
 | Tab | What lands here | Typical action |
 |---|---|---|
@@ -21,6 +21,7 @@ makes a space ready to receipt.
 | **Owed to EO** | Something EO was told is no longer true, after a correction: an RTD amendment (DC-1A) or a note for a filed return | Send EO the amendment, then resolve |
 | **Sync incidents** | A transaction already imported was changed or deleted in Qomon | Decide whether the tool's copy needs a correction |
 | **Delivery** | A receipt email bounced or could not be sent, so the receipt was switched to mail | Check the donor's address; the item closes when the print batch is marked mailed |
+| **Card payments** | The name on a card differs from the donor's (CARD_NAME), or Stripe charged a card payment the tool had already voided (CARD_LATE_SUCCESS) | Check the payment is the donor's own; for a late charge, refund it in Stripe or re-enter it |
 
 Each row shows the subject (click through to the contribution), the donor,
 the rule, when it was opened, its due date if any, and its status.
