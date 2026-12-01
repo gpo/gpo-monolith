@@ -1,6 +1,7 @@
 import { isAgencyContribution } from '@gpo/tax-receipts-core';
 import { formatAddress, type FormattedAddress } from '../contacts/address.js';
 import type { PrismaClient } from '../generated/prisma/index.js';
+import { MissingRecipientNameError, resolveRecipientName, type RecipientSubject } from '../receipts/recipient.js';
 
 /**
  * Contribution detail (ticket 1.5, screens.md 3): one contribution, the
@@ -84,6 +85,10 @@ export interface ContributionDetail {
     processedDate: string | null;
     sourceCode: string;
     exceptionReason: string | null;
+    /** what a receipt for it prints as its recipient (#185); null when Cedar
+     *  has no legal name for the entity, with `recipientMissing` saying which */
+    recipientName: string | null;
+    recipientMissing: string | null;
   } | null;
   allocations: Array<{
     id: string;
@@ -93,6 +98,9 @@ export interface ContributionDetail {
       receiptNumber: string;
       status: string;
       issueDate: string;
+      /** the recipient the receipt printed; null on a receipt issued before
+       *  recipients were recorded */
+      recipientName: string | null;
       /** a cancelled receipt's notice (EO row 62); null when there is none */
       cancellationNotice: {
         /** the latest email of it to the donor, if any */
@@ -266,6 +274,7 @@ export async function getContributionDetail(
             processedDate: row.processedDate ? row.processedDate.toISOString() : null,
             sourceCode: row.sourceCode,
             exceptionReason: row.exceptionReason,
+            ...(await recipientFor(prisma, row)),
           }
         : null,
     allocations: row.allocations.map((a) => ({
@@ -276,6 +285,7 @@ export async function getContributionDetail(
         receiptNumber: a.receipt.receiptNumber,
         status: a.receipt.status,
         issueDate: a.receipt.issueDate.toISOString(),
+        recipientName: a.receipt.recipientName,
         cancellationNotice:
           a.receipt.eoForms.length === 0
             ? null
@@ -318,4 +328,16 @@ export async function getContributionDetail(
       correlationId: c.correlationId,
     })),
   };
+}
+
+async function recipientFor(
+  prisma: PrismaClient,
+  row: RecipientSubject,
+): Promise<{ recipientName: string | null; recipientMissing: string | null }> {
+  try {
+    return { recipientName: await resolveRecipientName(prisma, row), recipientMissing: null };
+  } catch (err) {
+    if (err instanceof MissingRecipientNameError) return { recipientName: null, recipientMissing: err.message };
+    throw err;
+  }
 }

@@ -134,7 +134,7 @@ describe('per-space issuance routes (ticket 3.12)', () => {
       method: 'POST',
       url: `/spaces/${baseline.periodId}/PARTY/receipts`,
       cookies: { [cookie.name]: cookie.value },
-      payload: { reason: 'not allowed', politicalEntityLabel: 'Green Party of Ontario' },
+      payload: { reason: 'not allowed' },
     });
     expect(res.statusCode).toBe(403);
   });
@@ -145,7 +145,7 @@ describe('per-space issuance routes (ticket 3.12)', () => {
       method: 'POST',
       url: `/spaces/${baseline.periodId}/PARTY/receipts`,
       cookies: { [cookie.name]: cookie.value },
-      payload: { reason: 'space issuance', politicalEntityLabel: 'Green Party of Ontario' },
+      payload: { reason: 'space issuance' },
     });
     expect(res.statusCode).toBe(201);
     const body = res.json();
@@ -168,7 +168,7 @@ describe('per-space issuance routes (ticket 3.12)', () => {
       method: 'POST',
       url: `/spaces/${baseline.periodId}/PARTY/receipts`,
       cookies: { [cookie.name]: cookie.value },
-      payload: { reason: 'should be blocked', politicalEntityLabel: 'Green Party of Ontario' },
+      payload: { reason: 'should be blocked' },
     });
     expect(res.statusCode).toBe(409);
     expect(res.json().blockers).toHaveLength(1);

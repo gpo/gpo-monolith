@@ -8,7 +8,15 @@ import type { Prisma } from '../generated/prisma/index.js';
 import { issueReceipt } from '../receipts/issue.js';
 import { markRtdFilingSent } from '../rtd/mark-sent.js';
 import { prepareRtdFiling } from '../rtd/prepare.js';
-import { createTestContribution, fixtureWrite, resetDb, seedBaseline, testPrisma, fixtureContact } from '../test/db.js';
+import {
+  createTestContribution,
+  fixtureWrite,
+  resetDb,
+  seedBaseline,
+  testPrisma,
+  fixtureContact,
+  testAssociationName,
+} from '../test/db.js';
 import { runValidationForContribution } from '../validation/run.js';
 import { correctAmount, moveContributions, moveReceipt, reallocate, refund, splitContribution } from './actions.js';
 import {
@@ -47,7 +55,6 @@ describe('contribution correction engine (corrections.md actions 4, 5, 6, 8, 9, 
   const common = () => ({
     actorUserId: baseline.cfoUserId,
     reason: 'correction test',
-    politicalEntityLabel: 'Green Party of Ontario',
   });
 
   async function seedContact(name = 'Dana Donor', addresses: unknown[] = GOOD_ADDRESS) {
@@ -85,7 +92,6 @@ describe('contribution correction engine (corrections.md actions 4, 5, 6, 8, 9, 
         contributionId: contribution.id,
         actorUserId: baseline.cfoUserId,
         reason: 'issue for test',
-        politicalEntityLabel: 'Green Party of Ontario',
       });
       receiptId = issued.id;
     }
@@ -368,17 +374,27 @@ describe('contribution correction engine (corrections.md actions 4, 5, 6, 8, 9, 
       expect((await prisma.contribution.findUniqueOrThrow({ where: { id: contribution.id } })).status).toBe('ACTIVE');
     });
 
-    it('requires a political entity label when receipts are issued', async () => {
+    it('blocks a replacement receipt whose recipient has no legal name, naming it (#185)', async () => {
       const dana = await seedContact();
       const { contribution } = await seedContribution(dana.id, { receipted: true });
-      const input = await correctAmount(prisma, {
-        actorUserId: baseline.cfoUserId,
-        reason: 'no label',
-        contributionId: contribution.id,
-        amountCents: 9_000,
-        paymentAmountCents: 9_000,
+      await prisma.period.create({
+        data: {
+          id: 70,
+          name: '2026 General Election',
+          kind: 'GENERAL_ELECTION',
+          startsAt: new Date('2026-01-01T05:00:00Z'),
+          endsAt: new Date('2027-01-01T05:00:00Z'),
+        },
       });
-      await expect(applyCorrection(deps(), input)).rejects.toBeInstanceOf(CorrectionValidationError);
+      const input = await reallocate(prisma, {
+        ...common(),
+        contributionId: contribution.id,
+        parts: [{ amountCents: 10_000, entityKind: 'CAMPAIGN', ridingNumber: 84, periodId: 70 }],
+      });
+      const plan = await previewCorrection(prisma, input);
+      expect(plan.issueReceipts.map((r) => r.recipientName)).toEqual([null]);
+      expect(plan.blockers.join(' ')).toMatch(/no legal name for the campaign in riding 084 for 2026 General Election/);
+      await expect(applyCorrection(deps(), input)).rejects.toBeInstanceOf(CorrectionBlockedError);
     });
   });
 
@@ -431,7 +447,6 @@ describe('contribution correction engine (corrections.md actions 4, 5, 6, 8, 9, 
         contributionIds: [first.contribution.id, second.contribution.id],
         actorUserId: baseline.cfoUserId,
         reason: 'combine',
-        politicalEntityLabel: 'Green Party of Ontario',
       });
 
       const input = await moveReceipt(prisma, { ...common(), receiptId: combined.id, toContactId: robin.id });
@@ -542,17 +557,22 @@ describe('contribution correction engine (corrections.md actions 4, 5, 6, 8, 9, 
         ...common(),
         contributionId: contribution.id,
         parts: [{ amountCents: 10_000, entityKind: 'CA', ridingNumber: 12 }],
-        entityLabels: { 'CA:12': 'Brampton West CA' },
       });
       const plan = await previewCorrection(prisma, input);
-      expect(plan.labelsNeeded).toEqual([{ entityKind: 'CA', ridingNumber: 12, key: 'CA:12' }]);
+      // the replacement's recipient comes from the moved contribution (#185)
+      expect(plan.issueReceipts.map((r) => r.recipientName)).toEqual([testAssociationName(12)]);
 
-      const result = await applyCorrection(deps(), { ...input, entityLabels: { 'CA:12': 'Brampton West CA' } });
+      const result = await applyCorrection(deps(), input);
 
       const replacement = await prisma.contribution.findUniqueOrThrow({ where: { id: result.createdContributionIds[0]! } });
       expect(replacement).toMatchObject({ entityKind: 'CA', ridingNumber: 12 });
       const fresh = await prisma.receipt.findUniqueOrThrow({ where: { id: result.issuedReceipts[0]!.id } });
-      expect(fresh).toMatchObject({ entityKind: 'CA', ridingNumber: 12, reissuedFromId: receiptId });
+      expect(fresh).toMatchObject({
+        entityKind: 'CA',
+        ridingNumber: 12,
+        reissuedFromId: receiptId,
+        recipientName: testAssociationName(12),
+      });
     });
 
     it('requires a riding for a CA or campaign part', async () => {
@@ -697,7 +717,6 @@ describe('contribution correction engine (corrections.md actions 4, 5, 6, 8, 9, 
           contributionId: contribution.id,
           parts: [{ amountCents: 6_000 }, { amountCents: 4_000, entityKind: 'CA', ridingNumber: 12 }],
         })),
-        entityLabels: { 'CA:12': 'Brampton West CA' },
       });
 
       expect(result.issuedReceipts).toHaveLength(2);

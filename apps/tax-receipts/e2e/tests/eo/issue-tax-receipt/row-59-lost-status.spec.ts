@@ -87,9 +87,8 @@ test.describe('Issue Tax Receipt: corrections', () => {
     ).toBeVisible();
     await expect(dialog).toContainText('Reprints the receipt unaltered, stamped COPY');
     await expect(dialog).toContainText('It keeps its number, stays valid, and is not cancelled.');
-    await expect(
-      dialog.getByRole('textbox', { name: 'Received-by label (as it prints on the receipt)' }),
-    ).toHaveValue('Green Party of Ontario');
+    await expect(dialog).toContainText('Received by: Green Party of Ontario');
+    await expect(dialog.getByRole('textbox', { name: /Received-by label/ })).toHaveCount(0);
     const confirm = dialog.getByRole('button', { name: 'Confirm' });
     await expect(confirm).toBeDisabled();
 

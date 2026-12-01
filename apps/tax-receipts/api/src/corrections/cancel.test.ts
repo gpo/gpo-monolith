@@ -68,7 +68,6 @@ describe('correction actions 1 & 2: cancel / reissue (ticket 3.10)', () => {
         contributionId,
         actorUserId: baseline.cfoUserId,
         reason: 'issue for correction test',
-        politicalEntityLabel: 'Green Party of Ontario',
         amountCents,
       },
     );
@@ -129,7 +128,7 @@ describe('correction actions 1 & 2: cancel / reissue (ticket 3.10)', () => {
       const receipt = await ctx.tx.receipt.create({
         data: {
           receiptNumber: 'EOSTOCK-1', numberSource: 'FOREIGN', entityKind: 'PARTY', periodId: baseline.periodId,
-          issueDate: new Date(), contactId: contact.id, contactNameSnapshot: contact.name, addressSnapshotId: snapshot.id,
+          issueDate: new Date(), contactId: contact.id, contactNameSnapshot: contact.name, recipientName: 'Green Party of Ontario', addressSnapshotId: snapshot.id,
         },
       });
       const allocation = await ctx.tx.receiptAllocation.create({ data: { receiptId: receipt.id, contributionId: contribution.id, amountCents: 5_000 } });
@@ -190,7 +189,7 @@ describe('correction actions 1 & 2: cancel / reissue (ticket 3.10)', () => {
 
     const result = await reissueReceipt(
       { prisma, storageDir },
-      { receiptId: issued.id, actorUserId: baseline.cfoUserId, reason: 'wrong amount corrected', politicalEntityLabel: 'Green Party of Ontario' },
+      { receiptId: issued.id, actorUserId: baseline.cfoUserId, reason: 'wrong amount corrected' },
     );
 
     expect(result.newReceiptNumber).toBe('GPO-00402511');
@@ -223,7 +222,7 @@ describe('correction actions 1 & 2: cancel / reissue (ticket 3.10)', () => {
 
     const result = await reissueReceipt(
       { prisma, storageDir },
-      { receiptId: issued.id, actorUserId: baseline.cfoUserId, reason: 'donor changed their name', politicalEntityLabel: 'Green Party of Ontario' },
+      { receiptId: issued.id, actorUserId: baseline.cfoUserId, reason: 'donor changed their name' },
     );
 
     const oldReceipt = await prisma.receipt.findUniqueOrThrow({ where: { id: issued.id }, include: { addressSnapshot: true } });
@@ -244,7 +243,7 @@ describe('correction actions 1 & 2: cancel / reissue (ticket 3.10)', () => {
     const { issueCombinedReceipt } = await import('../receipts/issue.js');
     const issued = await issueCombinedReceipt(
       { prisma, storageDir },
-      { contributionIds: [first.id, second.id], actorUserId: baseline.cfoUserId, reason: 'combine', politicalEntityLabel: 'Green Party of Ontario' },
+      { contributionIds: [first.id, second.id], actorUserId: baseline.cfoUserId, reason: 'combine' },
     );
 
     const preview = await previewReceiptCorrection(prisma, issued.id);
@@ -253,7 +252,7 @@ describe('correction actions 1 & 2: cancel / reissue (ticket 3.10)', () => {
 
     const result = await reissueReceipt(
       { prisma, storageDir },
-      { receiptId: issued.id, actorUserId: baseline.cfoUserId, reason: 'material fix', politicalEntityLabel: 'Green Party of Ontario' },
+      { receiptId: issued.id, actorUserId: baseline.cfoUserId, reason: 'material fix' },
     );
 
     expect(result.newReceiptAmountCents).toBe(6_500);
@@ -272,7 +271,7 @@ describe('correction actions 1 & 2: cancel / reissue (ticket 3.10)', () => {
     await expect(
       reissueReceipt(
         { prisma, storageDir },
-        { receiptId: issued.id, actorUserId: baseline.cfoUserId, reason: 'blocked', politicalEntityLabel: 'Green Party of Ontario' },
+        { receiptId: issued.id, actorUserId: baseline.cfoUserId, reason: 'blocked' },
       ),
     ).rejects.toBeInstanceOf(IssuanceDisabledError);
 
@@ -298,7 +297,7 @@ describe('correction actions 1 & 2: cancel / reissue (ticket 3.10)', () => {
     await expect(
       reissueReceipt(
         { prisma, storageDir },
-        { receiptId: issued.id, actorUserId: baseline.cfoUserId, reason: 'address missing', politicalEntityLabel: 'Green Party of Ontario' },
+        { receiptId: issued.id, actorUserId: baseline.cfoUserId, reason: 'address missing' },
       ),
     ).rejects.toBeInstanceOf(MissingAddressError);
   });
@@ -317,7 +316,7 @@ describe('correction actions 1 & 2: cancel / reissue (ticket 3.10)', () => {
 
     const result = await reissueReceipt(
       { prisma, storageDir },
-      { receiptId: receiptA.id, actorUserId: baseline.cfoUserId, reason: 'address fix on the partial receipt', politicalEntityLabel: 'Green Party of Ontario' },
+      { receiptId: receiptA.id, actorUserId: baseline.cfoUserId, reason: 'address fix on the partial receipt' },
     );
 
     expect(result.newReceiptAmountCents).toBe(3_000);

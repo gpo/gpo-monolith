@@ -16,6 +16,7 @@ and is recorded in the [change log](change-log.md).
 |---|---|
 | Periods, Contribution limits, RTD holidays, Ridings, Leadership contestants, Receipts, Emails | *Manage annual settings* |
 | Users, Roles | *Manage users and roles* |
+| Recipient names | *Manage recipient names* (the party CFO) |
 | Kill switch | *Operate the issuance kill switch* |
 | Qomon, Sweep | System administrator only |
 | Validation rules (reading only) | *Manage annual settings*, *Edit contribution details*, or *Correct contributions* |
@@ -62,6 +63,24 @@ CA in an inactive riding is flagged (rule A3).
 The registry of leadership contestants: name and contest. A leadership
 contribution must name an active contestant, and the contestant's name
 prints as "Received By" on its receipt. Contestants are never deleted.
+
+## Recipient names
+
+The legal names receipts print as their recipient, in the format GPO files
+with EO. Party receipts print "Green Party of Ontario" and leadership
+receipts print the contestant's name, so this section holds the other two:
+
+- **Constituency associations:** one name per riding, for example
+  `084 Parry Sound Muskoka`. Every riding is listed; a riding marked
+  "not recorded" cannot have association receipts issued.
+- **Campaigns:** one name per riding per election period, for example
+  `047 - Campaign to Elect Aislinn Clancy - 2025`. Choose **New campaign
+  name**, pick the election and the riding number, and enter the name. An
+  annual period cannot have campaign names.
+
+Each change takes a reason and is recorded in the change log. A receipt
+already issued keeps the name it printed. See
+[Who a receipt names](issuing-receipts.md#who-a-receipt-names).
 
 ## Users and roles
 

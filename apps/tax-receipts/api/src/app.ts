@@ -1,3 +1,4 @@
+import { MissingRecipientNameError, RecipientNameError } from './receipts/recipient.js';
 import type { PgBoss } from 'pg-boss';
 import { sweepRoutes } from './routes/sweeps.js';
 import type { QomonApi } from '@gpo/qomon-client';
@@ -146,6 +147,12 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       return reply.code(400).send({ error: error.message });
     }
     if (error instanceof MissingAddressError) {
+      return reply.code(422).send({ error: error.message });
+    }
+    if (error instanceof MissingRecipientNameError) {
+      return reply.code(422).send({ error: error.message, missingRecipientNames: error.missing });
+    }
+    if (error instanceof RecipientNameError) {
       return reply.code(422).send({ error: error.message });
     }
     if (error instanceof DuplicateForeignReceiptNumberError) {

@@ -72,7 +72,7 @@ describe('receipt routes (ticket 3.1)', () => {
     const res = await app.inject({
       method: 'POST',
       url: `/contributions/${contributionId}/receipts`,
-      payload: { reason: 'no session', politicalEntityLabel: 'Green Party of Ontario' },
+      payload: { reason: 'no session' },
     });
     expect(res.statusCode).toBe(401);
   });
@@ -83,7 +83,7 @@ describe('receipt routes (ticket 3.1)', () => {
       method: 'POST',
       url: `/contributions/${contributionId}/receipts`,
       cookies: { [cookie.name]: cookie.value },
-      payload: { reason: 'not allowed', politicalEntityLabel: 'Green Party of Ontario' },
+      payload: { reason: 'not allowed' },
     });
     expect(res.statusCode).toBe(403);
   });
@@ -94,7 +94,7 @@ describe('receipt routes (ticket 3.1)', () => {
       method: 'POST',
       url: `/contributions/${contributionId}/receipts`,
       cookies: { [cookie.name]: cookie.value },
-      payload: { reason: 'annual receipt', politicalEntityLabel: 'Green Party of Ontario' },
+      payload: { reason: 'annual receipt' },
     });
     expect(issued.statusCode).toBe(201);
     const body = issued.json();
@@ -123,7 +123,7 @@ describe('receipt routes (ticket 3.1)', () => {
       method: 'POST',
       url: `/contributions/${contributionId}/receipts`,
       cookies: { [cookie.name]: cookie.value },
-      payload: { reason: 'blocked', politicalEntityLabel: 'Green Party of Ontario' },
+      payload: { reason: 'blocked' },
     });
     expect(res.statusCode).toBe(423);
   });
@@ -245,7 +245,7 @@ describe('combined receipt route (EO evaluation rows 43, 46)', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/receipts',
-      payload: { contributionIds: [firstContributionId, secondContributionId], reason: 'no session', politicalEntityLabel: 'GPO' },
+      payload: { contributionIds: [firstContributionId, secondContributionId], reason: 'no session' },
     });
     expect(res.statusCode).toBe(401);
   });
@@ -256,7 +256,7 @@ describe('combined receipt route (EO evaluation rows 43, 46)', () => {
       method: 'POST',
       url: '/receipts',
       cookies: { [cookie.name]: cookie.value },
-      payload: { contributionIds: [firstContributionId, secondContributionId], reason: 'not allowed', politicalEntityLabel: 'GPO' },
+      payload: { contributionIds: [firstContributionId, secondContributionId], reason: 'not allowed' },
     });
     expect(res.statusCode).toBe(403);
   });
@@ -270,7 +270,6 @@ describe('combined receipt route (EO evaluation rows 43, 46)', () => {
       payload: {
         contributionIds: [secondContributionId, firstContributionId],
         reason: 'combine for the year',
-        politicalEntityLabel: 'Green Party of Ontario',
       },
     });
     expect(res.statusCode).toBe(201);
@@ -289,7 +288,7 @@ describe('combined receipt route (EO evaluation rows 43, 46)', () => {
       method: 'POST',
       url: '/receipts',
       cookies: { [cookie.name]: cookie.value },
-      payload: { contributionIds: [firstContributionId, goodsContributionId], reason: 'mixed', politicalEntityLabel: 'GPO' },
+      payload: { contributionIds: [firstContributionId, goodsContributionId], reason: 'mixed' },
     });
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toContain('contribution type');
@@ -302,7 +301,7 @@ describe('combined receipt route (EO evaluation rows 43, 46)', () => {
       method: 'POST',
       url: '/receipts',
       cookies: { [cookie.name]: cookie.value },
-      payload: { contributionIds: [firstContributionId], reason: 'just one', politicalEntityLabel: 'GPO' },
+      payload: { contributionIds: [firstContributionId], reason: 'just one' },
     });
     expect(res.statusCode).toBe(400);
   });
@@ -313,13 +312,13 @@ describe('combined receipt route (EO evaluation rows 43, 46)', () => {
       method: 'POST',
       url: `/contributions/${firstContributionId}/receipts`,
       cookies: { [cookie.name]: cookie.value },
-      payload: { reason: 'single first', politicalEntityLabel: 'GPO' },
+      payload: { reason: 'single first' },
     });
     const res = await app.inject({
       method: 'POST',
       url: '/receipts',
       cookies: { [cookie.name]: cookie.value },
-      payload: { contributionIds: [firstContributionId, secondContributionId], reason: 'too late', politicalEntityLabel: 'GPO' },
+      payload: { contributionIds: [firstContributionId, secondContributionId], reason: 'too late' },
     });
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toContain('nothing left to receipt');
@@ -377,7 +376,7 @@ describe('receipt correction routes: cancel / reissue (ticket 3.10)', () => {
       method: 'POST',
       url: `/contributions/${contribution.id}/receipts`,
       cookies: { [cookie.name]: cookie.value },
-      payload: { reason: 'first receipt', politicalEntityLabel: 'Green Party of Ontario' },
+      payload: { reason: 'first receipt' },
     });
     receiptId = issued.json().id;
   });
@@ -396,7 +395,7 @@ describe('receipt correction routes: cancel / reissue (ticket 3.10)', () => {
     for (const call of [
       { method: 'GET' as const, url: `/receipts/${receiptId}/correction-preview` },
       { method: 'POST' as const, url: `/receipts/${receiptId}/cancel`, payload: { reason: 'no session' } },
-      { method: 'POST' as const, url: `/receipts/${receiptId}/reissue`, payload: { reason: 'no session', politicalEntityLabel: 'GPO' } },
+      { method: 'POST' as const, url: `/receipts/${receiptId}/reissue`, payload: { reason: 'no session' } },
     ]) {
       const res = await app.inject(call);
       expect(res.statusCode).toBe(401);
@@ -428,7 +427,7 @@ describe('receipt correction routes: cancel / reissue (ticket 3.10)', () => {
       method: 'POST',
       url: `/receipts/${receiptId}/reissue`,
       cookies: { [cookie.name]: cookie.value },
-      payload: { reason: 'not allowed', politicalEntityLabel: 'GPO' },
+      payload: { reason: 'not allowed' },
     });
     expect(reissue.statusCode).toBe(403);
   });
@@ -454,7 +453,7 @@ describe('receipt correction routes: cancel / reissue (ticket 3.10)', () => {
       method: 'POST',
       url: `/receipts/${receiptId}/reissue`,
       cookies: { [cookie.name]: cookie.value },
-      payload: { reason: 'address fix', politicalEntityLabel: 'Green Party of Ontario' },
+      payload: { reason: 'address fix' },
     });
     expect(res.statusCode).toBe(201);
     const body = res.json();
@@ -523,7 +522,7 @@ describe('cancellation notice routes (EO evaluation row 62)', () => {
       method: 'POST',
       url: `/contributions/${contribution.id}/receipts`,
       cookies: { [cookie.name]: cookie.value },
-      payload: { reason: 'first receipt', politicalEntityLabel: 'Green Party of Ontario' },
+      payload: { reason: 'first receipt' },
     });
     receiptId = issued.json().id;
   });

@@ -168,7 +168,6 @@ test('generates receipts and shows per-row results', async () => {
   const call = calls.find((c) => c.url.includes('/spaces/67/PARTY/receipts'))!;
   expect(JSON.parse(call.body!)).toMatchObject({
     reason: 'period-end batch',
-    politicalEntityLabel: 'Green Party of Ontario',
   });
 
   expect(await screen.findByText('2 issued, 0 failed.')).toBeInTheDocument();

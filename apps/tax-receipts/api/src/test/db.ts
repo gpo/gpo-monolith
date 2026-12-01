@@ -58,6 +58,16 @@ export async function seedBaseline(prisma: PrismaClient): Promise<Baseline> {
     data: { year: 2026, bucket: 'PARTY', amountCents: 500_000 },
   });
 
+  // every riding's association has a legal name, so CA receipts can issue
+  // (#185); a test about a missing name removes nothing, it uses a riding
+  // number outside this list or an election period with no campaign names
+  await withChangeLog(prisma, { userId: null, reason: 'test fixture' }, async (ctx) => {
+    await ctx.tx.associationName.createMany({
+      data: Array.from({ length: 124 }, (_, i) => ({ ridingNumber: i + 1, name: testAssociationName(i + 1) })),
+    });
+    await ctx.log({ subjectType: 'AssociationName', subjectId: 'fixture' });
+  });
+
   const cfo = await prisma.user.create({
     data: {
       email: 'cfo@gpo.test',
@@ -93,6 +103,25 @@ export async function seedBaseline(prisma: PrismaClient): Promise<Baseline> {
     adminUserId: admin.id,
     designateUserId: designate.id,
   };
+}
+
+/** The association legal name `seedBaseline` records for a riding. */
+export function testAssociationName(ridingNumber: number): string {
+  return `${String(ridingNumber).padStart(3, '0')} Test Riding ${ridingNumber}`;
+}
+
+/** Records a campaign's legal name for an election period (#185). */
+export async function seedCampaignName(
+  prisma: PrismaClient,
+  periodId: number,
+  ridingNumber: number,
+  name = `${String(ridingNumber).padStart(3, '0')} - Campaign to Elect Test Candidate - ${periodId}`,
+): Promise<string> {
+  await withChangeLog(prisma, { userId: null, reason: 'test fixture' }, async (ctx) => {
+    await ctx.tx.campaignName.create({ data: { periodId, ridingNumber, name } });
+    await ctx.log({ subjectType: 'CampaignName', subjectId: `${periodId}:${ridingNumber}` });
+  });
+  return name;
 }
 
 /**
@@ -301,6 +330,7 @@ export async function issueReceipt(
     ridingNumber?: number | null;
     status?: 'ISSUED' | 'CANCELLED' | 'VOID';
     contactNameSnapshot?: string;
+    recipientName?: string;
     address?: { line1: string; city: string; province: string; postalCode: string };
   },
 ): Promise<string> {
@@ -341,6 +371,7 @@ export async function issueReceipt(
           issueDate: new Date(),
           contactId: opts.contactId,
           contactNameSnapshot: opts.contactNameSnapshot ?? 'Dana Donor',
+          recipientName: opts.recipientName ?? 'Green Party of Ontario',
           addressSnapshotId: snapshot.id,
         },
       });

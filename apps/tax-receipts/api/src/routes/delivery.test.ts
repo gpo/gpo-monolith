@@ -92,7 +92,7 @@ describe('delivery routes (tickets 3.6, 3.12)', () => {
       method: 'POST',
       url: `${space()}/receipts`,
       cookies,
-      payload: { reason: 'issue', politicalEntityLabel: 'Green Party of Ontario' },
+      payload: { reason: 'issue' },
     });
     expect(res.statusCode).toBe(201);
     return cookies;

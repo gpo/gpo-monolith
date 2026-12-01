@@ -3,8 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Alert, Badge, Button, Card, Checkbox, Group, Stack, Table, Text, TextInput } from '@mantine/core';
 import { api, ApiError, type ContactDetail, type IssuedReceipt } from '../api.js';
-import { leadershipLabelNote } from '../entity-kind.js';
-import { defaultPoliticalEntityLabel, money } from '../routes/contribution-detail.js';
+import { money } from '../routes/contribution-detail.js';
 
 type ContributorContribution = ContactDetail['contributions'][number];
 
@@ -37,20 +36,17 @@ export function ContributorContributions({
 }) {
   const qc = useQueryClient();
   const [selected, setSelected] = useState<string[]>([]);
-  const [label, setLabel] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [issued, setIssued] = useState<IssuedReceipt | null>(null);
 
   const chosen = contributions.filter((c) => selected.includes(c.id));
   const key = chosen[0] ? combineKey(chosen[0]) : null;
-  const entityKind = chosen[0]?.entityKind ?? 'PARTY';
-  const effectiveLabel = (label ?? defaultPoliticalEntityLabel(entityKind)).trim();
   const total = chosen.reduce((sum, c) => sum + c.remainingCents, 0);
 
   const issue = useMutation({
     mutationFn: () =>
-      api.issueCombinedReceipt({ contributionIds: selected, reason, politicalEntityLabel: effectiveLabel }),
+      api.issueCombinedReceipt({ contributionIds: selected, reason }),
     onSuccess: (receipt) => {
       setIssued(receipt);
       setError(null);
@@ -158,12 +154,9 @@ export function ContributorContributions({
             <Text size="sm">
               One receipt for {selected.length} contributions, totalling {money(total)}.
             </Text>
-            <TextInput
-              label="Received-by label (as it should print on the receipt)"
-              description={leadershipLabelNote(entityKind)}
-              value={label ?? defaultPoliticalEntityLabel(entityKind)}
-              onChange={(e) => setLabel(e.currentTarget.value)}
-            />
+            <Text size="sm" c="dimmed">
+              The receipt names the recipient these contributions were made to.
+            </Text>
             <TextInput
               label="Reason (required)"
               placeholder="e.g. donor asked for one receipt for the year"
@@ -175,7 +168,7 @@ export function ContributorContributions({
               <Button
                 onClick={() => issue.mutate()}
                 loading={issue.isPending}
-                disabled={reason.trim().length < 3 || effectiveLabel.length === 0}
+                disabled={reason.trim().length < 3}
               >
                 Issue one receipt
               </Button>

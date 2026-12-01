@@ -24,7 +24,7 @@ const BASE_DATA: ReceiptPdfData = {
   acceptedAt: new Date('2026-03-01T00:00:00Z'),
   eligibleAmountCents: 12_345,
   isGoodsServices: false,
-  politicalEntityLabel: 'Green Party of Ontario',
+  recipientName: 'Green Party of Ontario',
   eoContributorId: null,
   contributorName: 'Dana Donor',
   addressLine1: '1 Main St',

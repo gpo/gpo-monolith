@@ -5,6 +5,7 @@ import {
 } from '@gpo/tax-receipts-core';
 import { advanceSpaceStage } from '../delivery/space-delivery.js';
 import { issueCombinedReceipt, issueReceipt, type IssueReceiptDeps } from '../receipts/issue.js';
+import { MissingRecipientNameError, resolveRecipientName } from '../receipts/recipient.js';
 import type { PrismaClient, ReceiptDelivery } from '../generated/prisma/index.js';
 import type { SpaceKey } from './space-state.js';
 
@@ -169,6 +170,12 @@ export interface SpaceIssuanceTotals {
 export interface SpaceIssuancePreview {
   blocked: boolean;
   blockers: SpaceIssuanceBlocker[];
+  /** what every receipt in the space prints as its recipient (#185); null
+   *  for a leadership space, where each receipt names its own contestant, or
+   *  when Cedar has no legal name for the entity (`recipientMissing`) */
+  recipientName: string | null;
+  /** why the space cannot be issued yet: the legal name Cedar is missing */
+  recipientMissing: string | null;
   lines: SpaceIssuanceLine[];
   totals: SpaceIssuanceTotals;
 }
@@ -194,7 +201,31 @@ export async function previewSpaceIssuance(
     },
     { receiptCount: 0, amountCents: 0, emailCount: 0, mailCount: 0 },
   );
-  return { blocked: blockers.length > 0, blockers, lines, totals };
+  const recipient = await spaceRecipient(prisma, space);
+  return {
+    blocked: blockers.length > 0 || recipient.missing !== null,
+    blockers,
+    lines,
+    totals,
+    recipientName: recipient.name,
+    recipientMissing: recipient.missing,
+  };
+}
+
+/** The recipient one space's receipts print: the party, or the space's
+ *  association or campaign. A leadership space holds every contestant's
+ *  contributions, so each receipt resolves its own. */
+async function spaceRecipient(
+  prisma: PrismaClient,
+  space: SpaceKey,
+): Promise<{ name: string | null; missing: string | null }> {
+  if (space.entityKind === 'LEADERSHIP') return { name: null, missing: null };
+  try {
+    return { name: await resolveRecipientName(prisma, { ...space, leadershipContestantId: null }), missing: null };
+  } catch (err) {
+    if (err instanceof MissingRecipientNameError) return { name: null, missing: err.message };
+    throw err;
+  }
 }
 
 export class SpaceIssuanceBlockedError extends Error {
@@ -210,10 +241,6 @@ export class SpaceIssuanceBlockedError extends Error {
 export interface IssueSpaceReceiptsInput extends SpaceKey {
   actorUserId: string;
   reason: string;
-  /** the same "received by" display name for every receipt this call
-   *  produces — one space is one entity, so unlike 3.1's per-contribution
-   *  input, this is naturally a single value per call. */
-  politicalEntityLabel: string;
   /** overrides every line's resolved delivery preference; omit to use each
    *  donor's `DonorCyclePreference` (defaulting to MAIL). */
   delivery?: ReceiptDelivery;
@@ -257,6 +284,10 @@ export async function issueReceiptsForSpace(
   };
   const blockers = await getSpaceIssuanceGate(deps.prisma, space);
   if (blockers.length > 0) throw new SpaceIssuanceBlockedError(blockers);
+  // Refuse the whole run, before any receipt, when the space's legal name
+  // is missing (#185); each receipt resolves its recipient again itself.
+  const recipient = await spaceRecipient(deps.prisma, space);
+  if (recipient.missing !== null) await resolveRecipientName(deps.prisma, { ...space, leadershipContestantId: null });
 
   const lines = await spaceIssuanceLines(deps.prisma, space, input.combinePerDonor ?? false);
   const results: SpaceIssuanceRowResult[] = [];
@@ -266,7 +297,6 @@ export async function issueReceiptsForSpace(
         actorUserId: input.actorUserId,
         reason: input.reason,
         delivery: input.delivery ?? line.delivery,
-        politicalEntityLabel: input.politicalEntityLabel,
       };
       const receipt =
         line.contributionIds.length > 1

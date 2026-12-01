@@ -122,7 +122,6 @@ async function issueSpace(
   opts: {
     entity?: 'PARTY' | 'CAMPAIGN';
     ridingNumber?: number;
-    label?: string;
     delivery?: string;
     oneReceiptPerDonor?: boolean;
     reason?: string;
@@ -140,11 +139,6 @@ async function issueSpace(
   }
   await expect(combineSwitch).toBeChecked({ checked: opts.oneReceiptPerDonor ?? false });
   await page.getByRole('button', { name: 'Next: generate' }).click();
-  if (opts.label !== undefined) {
-    await page
-      .getByRole('textbox', { name: 'Received-by label (as it should print on every receipt)' })
-      .fill(opts.label);
-  }
   if (opts.delivery) await page.getByLabel('Delivery override').selectOption({ label: opts.delivery });
   await page
     .getByRole('textbox', { name: 'Reason for this issuance run (required)' })
@@ -203,7 +197,7 @@ test.describe('Issue Tax Receipt: issuance and receipt contents', () => {
     const donorRows = page.getByRole('row').filter({ has: page.getByRole('link', { name: donor.name }) });
     await expect(donorRows).toHaveCount(2);
 
-    // 3. Choose 'Next: generate', keep the label 'Green Party of Ontario', fill the run reason,
+    // 3. Choose 'Next: generate' (received by Green Party of Ontario), fill the run reason,
     //    click 'Generate receipts'.
     const { receiptNumbers } = await issueSpace(page, periodId, { reason: `E2E issue ${sfx}` });
     await expect(page.getByText('2 issued, 0 failed.')).toBeVisible();

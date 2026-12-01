@@ -167,6 +167,7 @@ export async function sessionRoutes(app: FastifyInstance): Promise<void> {
         correctReceipts: request.ability.can('correct', 'Receipt'),
         administerUsers: request.ability.can('administer', 'User'),
         administerSettings: request.ability.can('administer', 'Period'),
+        manageRecipientNames: request.ability.can('administer', 'RecipientName'),
         manageSystem: request.ability.can('manage', 'all'),
         readAllRecords: request.ability.can('read', 'all'),
       },

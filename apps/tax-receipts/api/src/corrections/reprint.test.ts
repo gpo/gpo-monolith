@@ -54,7 +54,7 @@ describe('reprint without cancelling: lost copy and spelling fix (corrections ac
     });
     const issued = await issueReceipt(
       { prisma, storageDir },
-      { contributionId: contribution.id, actorUserId: baseline.cfoUserId, reason: 'issue', politicalEntityLabel: 'Green Party of Ontario' },
+      { contributionId: contribution.id, actorUserId: baseline.cfoUserId, reason: 'issue' },
     );
     receiptId = issued.id;
   });
@@ -67,7 +67,6 @@ describe('reprint without cancelling: lost copy and spelling fix (corrections ac
     receiptId,
     actorUserId: baseline.cfoUserId,
     reason: 'donor request',
-    politicalEntityLabel: 'Green Party of Ontario',
   });
 
   async function artifactText(artifactId: string) {
@@ -169,6 +168,7 @@ describe('reprint without cancelling: lost copy and spelling fix (corrections ac
           issueDate: new Date(),
           contactId: original.contactId,
           contactNameSnapshot: original.contactNameSnapshot,
+          recipientName: original.recipientName,
           addressSnapshotId: original.addressSnapshotId,
         },
       });

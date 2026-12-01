@@ -13,9 +13,10 @@ import type { ReceiptLayout } from '../generated/prisma/index.js';
  * three stamped copies (office / donor / political-entity), each filled with
  * the same fields.
  *
- * `politicalEntityLabel` is passed in rather than derived here: the exact
- * wording EO expects for a CA/campaign/party entity is a compliance.md
- * question (private repo), not something to guess at on a legal receipt.
+ * `recipientName` ("Received By") is the receipt's recorded recipient
+ * (`Receipt.recipientName`, resolved from the contribution by
+ * `recipient.ts`), never typed at issue time (#185). A long legal name wraps
+ * onto further lines rather than being cut off (`drawReceivedBy`).
  */
 
 export interface ReceiptPdfData {
@@ -28,7 +29,9 @@ export interface ReceiptPdfData {
   acceptedThrough?: Date | null;
   eligibleAmountCents: number;
   isGoodsServices: boolean;
-  politicalEntityLabel: string;
+  /** the party, association, campaign, or leadership contestant the
+   *  contribution was made to, as recorded on the receipt */
+  recipientName: string;
   eoContributorId: string | null;
   contributorName: string;
   addressLine1: string;
@@ -82,15 +85,72 @@ function formatDollars(cents: number): string {
   return (cents / 100).toFixed(2);
 }
 
+/** Right margin the "Received By" text keeps from the page edge. */
+const RIGHT_MARGIN = 30;
+
+/** Splits `text` into lines no wider than `maxWidth` at `size`, breaking at
+ *  spaces, and mid-word only for a single word longer than a line. */
+export function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (font.widthOfTextAtSize(candidate, size) <= maxWidth) {
+      line = candidate;
+      continue;
+    }
+    if (line) lines.push(line);
+    let rest = word;
+    while (font.widthOfTextAtSize(rest, size) > maxWidth) {
+      let cut = rest.length - 1;
+      while (cut > 1 && font.widthOfTextAtSize(rest.slice(0, cut), size) > maxWidth) cut -= 1;
+      lines.push(rest.slice(0, cut));
+      rest = rest.slice(cut);
+    }
+    line = rest;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/**
+ * The "Received By" line, last in the right-hand column. A legal name can be
+ * long (`047 - Campaign to Elect Aislinn Clancy - 2025`), and the receipt
+ * must print it in full on every portion (#185). The name wraps onto
+ * continuation lines indented under it; past two lines at 9pt, the line
+ * shrinks (to 7pt at the smallest) so it stays inside the portion, clear of
+ * the signature.
+ */
+function drawReceivedBy(
+  page: PDFPage,
+  font: PDFFont,
+  recipientName: string,
+  x: number,
+  y: number,
+  lineHeight: number,
+  pageWidth: number,
+): void {
+  const label = 'Received By: ';
+  const maxWidth = pageWidth - RIGHT_MARGIN - x;
+  let size = 9;
+  let lines = wrapText(label + recipientName, font, size, maxWidth);
+  while (lines.length > 2 && size > 7) {
+    size -= 0.5;
+    lines = wrapText(label + recipientName, font, size, maxWidth);
+  }
+  const step = lines.length > 1 ? Math.min(lineHeight, size + 2) : lineHeight;
+  page.drawText(lines.join('\n'), { x, y, size, lineHeight: step, font });
+}
+
 function drawRow(position: number, page: PDFPage, font: PDFFont, data: ReceiptPdfData, width: number, height: number): void {
   page.drawText(
     `Issue Date: ${formatIsoDate(data.issueDate)}\n` +
       `Received on: ${formatReceivedOn(data)}\n` +
       `Eligible Amount: $${formatDollars(data.eligibleAmountCents)}\n` +
-      `Contribution Type: ${data.isGoodsServices ? 'Goods and Services' : 'Monetary'}\n` +
-      `Received By: ${data.politicalEntityLabel}`,
+      `Contribution Type: ${data.isGoodsServices ? 'Goods and Services' : 'Monetary'}`,
     { x: width - 250, y: height - 115 - position, size: 9, lineHeight: 18, font },
   );
+  drawReceivedBy(page, font, data.recipientName, width - 250, height - 115 - position - 4 * 18, 18, width);
   page.drawText(`Receipt No: ${data.receiptNumber}\nReceived from:\n`, {
     x: 40,
     y: height - 110 - position,
@@ -145,10 +205,10 @@ function drawRowWithContributorType(
       `Received on: ${formatReceivedOn(data)}\n` +
       `Eligible Amount: $${formatDollars(data.eligibleAmountCents)}\n` +
       `Contributor Type: ${CONTRIBUTOR_TYPE_LABEL}\n` +
-      `Contribution Type: ${data.isGoodsServices ? 'Goods and Services' : 'Monetary'}\n` +
-      `Received By: ${data.politicalEntityLabel}`,
+      `Contribution Type: ${data.isGoodsServices ? 'Goods and Services' : 'Monetary'}`,
     { x: width - 250, y: height - 115 - position, size: 9, lineHeight: 15, font },
   );
+  drawReceivedBy(page, font, data.recipientName, width - 250, height - 115 - position - 5 * 15, 15, width);
   page.drawText(`Receipt No: ${data.receiptNumber}\nReceived from:\n`, {
     x: 40,
     y: height - 110 - position,

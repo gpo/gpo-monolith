@@ -38,7 +38,6 @@ export async function receiptRoutes(
     reason: z.string().min(3),
     amountCents: z.number().int().positive().optional(),
     delivery: ReceiptDelivery.optional(),
-    politicalEntityLabel: z.string().min(1),
   });
 
   r.route({
@@ -63,7 +62,6 @@ export async function receiptRoutes(
           reason: request.body.reason,
           amountCents: request.body.amountCents,
           delivery: request.body.delivery,
-          politicalEntityLabel: request.body.politicalEntityLabel,
         },
       );
       return reply.code(201).send(result);
@@ -112,7 +110,6 @@ export async function receiptRoutes(
     contributionIds: z.array(z.string()).min(2),
     reason: z.string().min(3),
     delivery: ReceiptDelivery.optional(),
-    politicalEntityLabel: z.string().min(1),
   });
 
   r.route({
@@ -133,7 +130,6 @@ export async function receiptRoutes(
           actorUserId: user.id,
           reason: request.body.reason,
           delivery: request.body.delivery,
-          politicalEntityLabel: request.body.politicalEntityLabel,
         },
       );
       return reply.code(201).send(result);
@@ -179,7 +175,6 @@ export async function receiptRoutes(
 
   const ReissueReceiptBody = z.object({
     reason: z.string().min(3),
-    politicalEntityLabel: z.string().min(1),
     delivery: ReceiptDelivery.optional(),
   });
 
@@ -200,7 +195,6 @@ export async function receiptRoutes(
           receiptId: request.params.id,
           actorUserId: user.id,
           reason: request.body.reason,
-          politicalEntityLabel: request.body.politicalEntityLabel,
           delivery: request.body.delivery,
         },
       );

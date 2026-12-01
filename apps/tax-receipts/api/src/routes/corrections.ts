@@ -50,8 +50,6 @@ const Part = z.object({
 
 const Common = z.object({
   reason: z.string().min(3),
-  politicalEntityLabel: z.string().min(1).optional(),
-  entityLabels: z.record(z.string(), z.string().min(1)).optional(),
   delivery: ReceiptDelivery.optional(),
 });
 
@@ -107,8 +105,6 @@ export async function correctionRoutes(
     const c = {
       actorUserId: user.id,
       reason: body.reason,
-      politicalEntityLabel: body.politicalEntityLabel,
-      entityLabels: body.entityLabels,
       delivery: body.delivery,
     };
     const prisma = app.prisma;
@@ -201,8 +197,6 @@ export async function correctionRoutes(
   const SplitReceiptBody = z.object({
     reason: z.string().min(3),
     groups: z.array(z.object({ contributionIds: z.array(z.string()).min(1) })).min(2),
-    politicalEntityLabel: z.string().min(1).optional(),
-    entityLabels: z.record(z.string(), z.string().min(1)).optional(),
     delivery: ReceiptDelivery.optional(),
   });
 
@@ -248,7 +242,6 @@ export async function correctionRoutes(
     reason: z.string().min(3),
     kind: ReceiptReprintKind,
     correctedName: z.string().min(1).optional(),
-    politicalEntityLabel: z.string().min(1),
   });
 
   r.route({

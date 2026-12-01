@@ -45,7 +45,9 @@ On a contribution's detail page, select **Correct** in the
 Then:
 
 1. Fill in what the action asks for (new amount, new donor, entity and
-   riding, the received-by label for any new receipt, and so on).
+   riding, and so on). A replacement receipt names the recipient of its
+   contribution, and the preview shows who each one is received by; a
+   missing legal name is a blocker.
 2. Give a **reason**.
 3. **Preview.** The preview lists every contribution that will be
    superseded or refunded, every receipt that will be cancelled, every

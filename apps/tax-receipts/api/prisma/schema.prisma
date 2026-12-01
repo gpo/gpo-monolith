@@ -223,6 +223,8 @@ enum ChangeLogSubjectType {
   EmailDeliverySettings
   Role
   LeadershipContestant
+  AssociationName
+  CampaignName
   ReceiptSettings
   QomonSettings
 }
@@ -427,6 +429,37 @@ model Contribution {
   @@map("contribution")
 }
 
+/// The legal name of GPO's constituency association in a riding, as GPO
+/// files it with EO (for example `084 Parry Sound Muskoka`). A CA receipt
+/// prints it as its recipient (#185). Managed by the party CFO under Admin,
+/// change-logged under subject type AssociationName, never hard-deleted.
+model AssociationName {
+  ridingNumber Int      @id
+  name         String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("association_name")
+}
+
+/// The legal name of GPO's candidate's campaign in a riding for one election
+/// period, as GPO files it with EO (for example
+/// `047 - Campaign to Elect Aislinn Clancy - 2025`). A CAMPAIGN receipt
+/// prints it as its recipient (#185). Managed by the party CFO under Admin,
+/// change-logged under subject type CampaignName, never hard-deleted.
+model CampaignName {
+  periodId     Int
+  ridingNumber Int
+  name         String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  period Period @relation(fields: [periodId], references: [id])
+
+  @@id([periodId, ridingNumber])
+  @@map("campaign_name")
+}
+
 /// A leadership contestant (EO evaluation row 25): the recipient of a
 /// LEADERSHIP contribution. EO treats each contestant as a political entity
 /// (type LC) with its own limit bucket; the party CFO issues the receipts
@@ -474,6 +507,13 @@ model Receipt {
   issueDate           DateTime
   contactId           String
   contactNameSnapshot String
+  /// the recipient printed on the receipt ("Received By"): the party, its
+  /// association in the riding, its candidate's campaign, or the leadership
+  /// contestant, resolved from the contribution at issuance (#185, EFA
+  /// s. 17(7)(b)) and never changed afterwards (invariant 7). Required on
+  /// every receipt issued since; null only on receipts issued before it was
+  /// recorded.
+  recipientName       String?
   addressSnapshotId   String
   delivery            ReceiptDelivery     @default(MAIL)
   deliveredAt         DateTime?
@@ -561,6 +601,7 @@ model Period {
   spaceStates           SpaceState[]
   donorCyclePreferences DonorCyclePreference[]
   printBatches          PrintBatch[]
+  campaignNames         CampaignName[]
 
   @@map("period")
 }

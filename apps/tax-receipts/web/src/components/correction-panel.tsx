@@ -129,7 +129,8 @@ function CascadeView({ plan }: { plan: CorrectionPlan }) {
           ))}
           {plan.issueReceipts.map((r) => (
             <List.Item key={r.key}>
-              Issue a receipt to {r.contactName} for {money(r.totalAmountCents)} ({entityText(r.entityKind, r.ridingNumber)})
+              Issue a receipt to {r.contactName} for {money(r.totalAmountCents)} ({entityText(r.entityKind, r.ridingNumber)}
+              {r.recipientName ? `, received by ${r.recipientName}` : ''})
               {r.replacesReceiptNumber ? `; it says it cancels and replaces ${r.replacesReceiptNumber}` : ''}
             </List.Item>
           ))}
@@ -179,8 +180,6 @@ export function CorrectionPanel({
 }) {
   const [action, setAction] = useState<ActionKey>('CORRECT_AMOUNT');
   const [reason, setReason] = useState('');
-  const [label, setLabel] = useState('Green Party of Ontario');
-  const [entityLabels, setEntityLabels] = useState<Record<string, string>>({});
   const [amount, setAmount] = useState<number | ''>('');
   const [fixPayment, setFixPayment] = useState(false);
   const [nonDeductible, setNonDeductible] = useState<number | ''>('');
@@ -243,11 +242,7 @@ export function CorrectionPanel({
 
   function buildRequest(): CorrectionRequest | string {
     if (reason.trim().length < 3) return 'Give a reason (at least three characters).';
-    const common = {
-      reason,
-      ...(label.trim() ? { politicalEntityLabel: label.trim() } : {}),
-      ...(Object.keys(entityLabels).length > 0 ? { entityLabels } : {}),
-    };
+    const common = { reason };
     switch (action) {
       case 'CORRECT_AMOUNT': {
         if (amount === '') return 'Enter the corrected amount.';
@@ -551,27 +546,7 @@ export function CorrectionPanel({
           value={reason}
           onChange={(e) => edit(setReason)(e.currentTarget.value)}
         />
-        <TextInput
-          label="Received-by label on any new receipt"
-          value={label}
-          onChange={(e) => edit(setLabel)(e.currentTarget.value)}
-        />
       </Group>
-
-      {plan?.labelsNeeded
-        // party receipts default to the party's name, and a leadership
-        // receipt prints its contestant's name from the registry
-        .filter((n) => isRidingScoped(n.entityKind))
-        .map((n) => (
-          <TextInput
-            key={n.key}
-            label={`Received-by label for ${entityText(n.entityKind, n.ridingNumber)} receipts`}
-            value={entityLabels[n.key] ?? ''}
-            onChange={(e) => {
-              setEntityLabels({ ...entityLabels, [n.key]: e.currentTarget.value });
-            }}
-          />
-        ))}
 
       {error && <Alert color="red">{error}</Alert>}
       {plan && <CascadeView plan={plan} />}
