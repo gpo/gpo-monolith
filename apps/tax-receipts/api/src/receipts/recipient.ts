@@ -39,7 +39,7 @@ export class MissingRecipientNameError extends Error {
   constructor(readonly missing: string[]) {
     super(
       `Cedar has no legal name for ${missing.join('; ')}. The party CFO records it under Admin > Recipient names, ` +
-        'then the receipt can be issued.',
+        'then try again.',
     );
     this.name = 'MissingRecipientNameError';
   }

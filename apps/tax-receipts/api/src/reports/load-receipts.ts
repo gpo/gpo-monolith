@@ -13,6 +13,7 @@ import type {
   ReceiptStatus,
 } from '../generated/prisma/index.js';
 import { combinationConflicts, receiptPrintedFields } from '../receipts/combined.js';
+import { MissingRecipientNameError, recipientKey, resolveRecipientNames, type RecipientSubject } from '../receipts/recipient.js';
 
 /**
  * Shared receipt loading for the EO annual reports (ALL, ticket 4.1; S2P2,
@@ -30,10 +31,26 @@ import { combinationConflicts, receiptPrintedFields } from '../receipts/combined
 export interface ReportScope {
   periodId: number;
   /** both omitted (or both `undefined`) = the combined, all-entities file.
-   *  Supply both for one entity's file: `ridingNumber: null` for PARTY,
-   *  a riding number for CA/CAMPAIGN. */
+   *  Supply both for one entity kind's file: `ridingNumber: null` for PARTY
+   *  and LEADERSHIP; for CA/CAMPAIGN, a riding number for one riding's
+   *  entity, or `null` for every association (or every campaign) in the
+   *  period, one file covering every riding (#189). */
   ridingNumber?: number | null;
   entityKind?: EntityKind;
+}
+
+/** CA and CAMPAIGN are riding-scoped: their file covers one riding, or every
+ *  riding when the scope's `ridingNumber` is null. */
+export function isRidingScopedKind(kind: EntityKind | null | undefined): boolean {
+  return kind === 'CA' || kind === 'CAMPAIGN';
+}
+
+/** Whether a report's scope covers more than one riding: every association,
+ *  every campaign, or the combined file. Only a user who can see every
+ *  riding may generate or read one (#189). */
+export function coversManyRidings(scope: { entityKind: EntityKind | null | undefined; ridingNumber: number | null | undefined }): boolean {
+  if (scope.entityKind === null || scope.entityKind === undefined) return true;
+  return isRidingScopedKind(scope.entityKind) && (scope.ridingNumber === null || scope.ridingNumber === undefined);
 }
 
 /** `ridingNumber` and `entityKind` must both be supplied (one entity's file)
@@ -166,7 +183,10 @@ export async function loadReportReceipts(prisma: PrismaClient, scope: ReportScop
     where: {
       periodId: scope.periodId,
       ...(scope.entityKind !== undefined ? { entityKind: scope.entityKind } : {}),
-      ...(scope.ridingNumber !== undefined ? { ridingNumber: scope.ridingNumber } : {}),
+      // a riding-scoped kind with no riding is every riding's file (#189)
+      ...(scope.ridingNumber !== undefined && !(scope.ridingNumber === null && isRidingScopedKind(scope.entityKind))
+        ? { ridingNumber: scope.ridingNumber }
+        : {}),
     },
     include: {
       addressSnapshot: true,
@@ -230,6 +250,54 @@ export async function loadReportReceipts(prisma: PrismaClient, scope: ReportScop
 }
 
 export type PoliticalEntityLabelResolver = (space: PoliticalEntitySpace) => string;
+
+/** The party's Political_Entity value: EO's column takes GPO's abbreviation,
+ *  unlike the full name a receipt prints. */
+export const PARTY_REPORT_LABEL = 'GPO';
+
+/**
+ * Each row's Political_Entity, from Cedar's registry, never typed (#189):
+ * `GPO` for the party, the association's legal name for its riding
+ * (`084 Parry Sound Muskoka`), the campaign's legal name for its riding and
+ * the report's period (`047 - Campaign to Elect Aislinn Clancy - 2025`), and
+ * the leadership contestant's name (`receipts/recipient.ts`).
+ *
+ * `onMissing: 'throw'` (generation) refuses with `MissingRecipientNameError`
+ * naming every missing name; `'blank'` (the drift check of a report already
+ * generated) leaves a missing name empty, so the report reads as changed.
+ */
+export async function registryLabelResolver(
+  prisma: PrismaClient,
+  periodId: number,
+  rows: readonly Pick<LoadedReceiptRow, 'entityKind' | 'ridingNumber' | 'leadershipContestant'>[],
+  onMissing: 'throw' | 'blank' = 'throw',
+): Promise<PoliticalEntityLabelResolver> {
+  const subjectOf = (space: PoliticalEntitySpace): RecipientSubject => ({
+    entityKind: space.entityKind,
+    ridingNumber: space.ridingNumber,
+    periodId,
+    leadershipContestantId: space.leadershipContestant?.id ?? null,
+  });
+  const subjects = rows.filter((r) => r.entityKind !== 'PARTY').map(subjectOf);
+  let names: Map<string, string>;
+  try {
+    names = await resolveRecipientNames(prisma, subjects);
+  } catch (err) {
+    if (!(err instanceof MissingRecipientNameError) || onMissing === 'throw') throw err;
+    names = new Map();
+    for (const subject of subjects) {
+      const key = recipientKey(subject);
+      if (names.has(key)) continue;
+      try {
+        names = new Map([...names, ...(await resolveRecipientNames(prisma, [subject]))]);
+      } catch (inner) {
+        if (!(inner instanceof MissingRecipientNameError)) throw inner;
+        names.set(key, '');
+      }
+    }
+  }
+  return (space) => (space.entityKind === 'PARTY' ? PARTY_REPORT_LABEL : (names.get(recipientKey(subjectOf(space))) ?? ''));
+}
 
 /** The Political_Entity value for a row: a leadership contestant's own name
  *  from the registry (one LEADERSHIP file covers every contestant in the

@@ -185,7 +185,6 @@ describe('leadership contestants (EO evaluation rows 25, 26, 28)', () => {
         ridingNumber: null,
         actorUserId: baseline.cfoUserId,
         reason: 'report',
-        politicalEntityLabel: () => 'ignored',
       },
     );
     const lines = all.csv.trim().split(/\r?\n/).slice(1);
@@ -206,7 +205,6 @@ describe('leadership contestants (EO evaluation rows 25, 26, 28)', () => {
         ridingNumber: null,
         actorUserId: baseline.cfoUserId,
         reason: 'report',
-        politicalEntityLabel: () => 'ignored',
       },
     );
     expect(s2p2.rowCount).toBe(1);

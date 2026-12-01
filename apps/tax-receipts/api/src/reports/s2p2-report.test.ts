@@ -103,8 +103,6 @@ describe('S2P2 report generator (ticket 4.2)', () => {
     return { contactId, contributionId, receiptId };
   }
 
-  const label = (space: { ridingNumber: number | null; entityKind: EntityKind }) =>
-    space.entityKind === 'PARTY' ? 'Green Party of Ontario' : `084 Parry Sound Muskoka (${space.entityKind})`;
 
   it('aggregates two receipts for the same donor into one row over $200', async () => {
     const first = await seedReportableReceipt({ amountCents: 15_000, contributorId: '198176' });
@@ -118,7 +116,6 @@ describe('S2P2 report generator (ticket 4.2)', () => {
         ridingNumber: null,
         actorUserId: baseline.cfoUserId,
         reason: 'generate S2P2',
-        politicalEntityLabel: label,
       },
     );
 
@@ -129,7 +126,7 @@ describe('S2P2 report generator (ticket 4.2)', () => {
     // Party_ID,Contributor_ID,Political_Entity_Type,Political_Entity,Contribution_Period_ID,
     // Contributor_Type,Last,First,Org,Address,City,Province,Postal,Aggregate
     expect(lines[1]).toBe(
-      '8,198176,P,Green Party of Ontario,67,I,Donor,Dana,,1 Main St,Toronto,ON,M1M1M1,250.00',
+      '8,198176,P,GPO,67,I,Donor,Dana,,1 Main St,Toronto,ON,M1M1M1,250.00',
     );
 
     const stored = await prisma.entityReport.findUnique({ where: { id: result.entityReportId! } });
@@ -149,7 +146,6 @@ describe('S2P2 report generator (ticket 4.2)', () => {
         ridingNumber: null,
         actorUserId: baseline.cfoUserId,
         reason: 'generate S2P2',
-        politicalEntityLabel: label,
       },
     );
 
@@ -177,7 +173,6 @@ describe('S2P2 report generator (ticket 4.2)', () => {
         ridingNumber: null,
         actorUserId: baseline.cfoUserId,
         reason: 'generate S2P2',
-        politicalEntityLabel: label,
       },
     );
 
@@ -202,7 +197,6 @@ describe('S2P2 report generator (ticket 4.2)', () => {
         periodId: baseline.periodId,
         actorUserId: baseline.cfoUserId,
         reason: 'generate combined S2P2',
-        politicalEntityLabel: label,
       },
     );
 

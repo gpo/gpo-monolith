@@ -11,9 +11,8 @@ import { withChangeLog } from '../changelog/write.js';
 import type { Prisma, PrismaClient } from '../generated/prisma/index.js';
 import {
   loadReportReceipts,
-  withLeadershipContestantLabel,
+  registryLabelResolver,
   type EntityReportIncludedSet,
-  type PoliticalEntityLabelResolver,
   type ReportScope,
 } from './load-receipts.js';
 
@@ -39,9 +38,6 @@ export interface GenerateS2p2ReportDeps {
 export interface GenerateS2p2ReportInput extends ReportScope {
   actorUserId: string;
   reason: string;
-  /** same resolver shape as the ALL generator's — a single resolver can be
-   *  shared between both calls for the same scope. */
-  politicalEntityLabel: PoliticalEntityLabelResolver;
 }
 
 export interface GeneratedS2p2Report {
@@ -81,7 +77,10 @@ export async function generateS2p2Report(
     receiptId: row.receiptId,
   }));
 
-  const { rows, includedReceiptIds } = buildS2p2Rows(sources, withLeadershipContestantLabel(input.politicalEntityLabel));
+  const { rows, includedReceiptIds } = buildS2p2Rows(
+    sources,
+    await registryLabelResolver(prisma, input.periodId, loaded),
+  );
 
   if (rows.length === 0) {
     return { entityReportId: null, artifactId: null, rowCount: 0, csv: null, receivable };
