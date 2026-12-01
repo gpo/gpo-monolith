@@ -64,7 +64,9 @@ const TEMPLATE_PATH = path.join(
 
 let templateBytesPromise: Promise<Buffer> | undefined;
 
-function loadTemplateBytes(): Promise<Buffer> {
+/** The receipt template's bytes. The Notice of Cancellation reuses its
+ *  authorized signature (`corrections/notice-of-cancellation.ts`). */
+export function loadTemplateBytes(): Promise<Buffer> {
   templateBytesPromise ??= readFile(TEMPLATE_PATH);
   return templateBytesPromise;
 }

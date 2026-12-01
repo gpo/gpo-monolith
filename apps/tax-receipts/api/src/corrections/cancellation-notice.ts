@@ -16,10 +16,12 @@ import { RECEIPT_PORTION_HEIGHT, RECEIPT_PORTION_OFFSETS } from '../receipts/pdf
  * PHASE-3-NOTES ticket 3.3's own deviation 3 flagged that a correction needs
  * its own place for a new PDF, not a rewrite of the original).
  *
- * The notice is stored as an `EOForm` (kind `CANCELLATION`) and reaches the
- * donor two ways (EO evaluation row 62): downloaded from the cancelled
- * receipt (`GET /receipts/:id/cancellation-notice`) to mail, or emailed
- * through the outbox (`queueCancellationNoticeEmail` below).
+ * The stamped copy is stored as an `EOForm` (kind `CANCELLATION`) and opens
+ * from the cancelled receipt (`GET /receipts/:id/cancelled-copy`). It is not
+ * the Notice of Cancellation, which EO treats as a different document
+ * (`notice-of-cancellation.ts`, #187). Emailing the donor
+ * (`queueCancellationNoticeEmail` below) sends the notice, with the stamped
+ * copy attached too when there is one.
  */
 export async function renderCancellationNoticePdf(originalPdfBytes: Buffer): Promise<Buffer> {
   const pdfDoc = await PDFDocument.load(originalPdfBytes);
@@ -66,9 +68,9 @@ export class CancellationNoticeError extends Error {
   }
 }
 
-/** The receipt's cancellation notice: the newest `CANCELLATION` EO form with
- *  a stored PDF. A receipt is cancelled once, so there is normally one. */
-export async function findCancellationNotice(prisma: PrismaClient | Prisma.TransactionClient, receiptId: string) {
+/** The receipt's stamped CANCELLED copy: the newest `CANCELLATION` EO form
+ *  with a stored PDF. A receipt is cancelled once, so there is normally one. */
+export async function findCancelledCopy(prisma: PrismaClient | Prisma.TransactionClient, receiptId: string) {
   return prisma.eOForm.findFirst({
     where: { receiptId, kind: 'CANCELLATION', artifactId: { not: null } },
     include: { artifact: true },
@@ -94,9 +96,10 @@ export interface QueueCancellationNoticeEmailResult {
 }
 
 /**
- * Sends the donor their cancellation notice (EO evaluation row 62) through
- * the email outbox: the request writes a QUEUED `EmailMessage` and the
- * dispatcher sends it. It is a deliberate step rather than part of the
+ * Sends the donor their Notice of Cancellation (EO evaluation row 62, #187)
+ * through the email outbox, with the stamped CANCELLED copy attached as well
+ * when the receipt had a PDF. The notice must be generated first. The send is queued: the request writes a QUEUED `EmailMessage`
+ * and the dispatcher sends it. It is a deliberate step rather than part of the
  * cancel cascade, because the operator writes the letter and a reissue
  * usually reaches the donor with its replacement anyway.
  *
@@ -116,13 +119,17 @@ export async function queueCancellationNoticeEmail(
   if (receipt.status !== 'CANCELLED') {
     throw new CancellationNoticeError(`receipt ${receipt.receiptNumber} is ${receipt.status}, not cancelled`, 409);
   }
-  const notice = await findCancellationNotice(prisma, receipt.id);
+  const notice = await prisma.cancellationNotice.findFirst({
+    where: { receiptId: receipt.id },
+    orderBy: { createdAt: 'desc' },
+  });
   if (!notice) {
     throw new CancellationNoticeError(
-      `receipt ${receipt.receiptNumber} has no cancellation notice (it was issued outside the tool, so there was no PDF to stamp)`,
-      404,
+      `receipt ${receipt.receiptNumber} has no Notice of Cancellation yet; generate it, then email it`,
+      409,
     );
   }
+  const stampedCopy = await findCancelledCopy(prisma, receipt.id);
   const toAddress = receipt.contact.email?.trim();
   if (!toAddress) {
     throw new CancellationNoticeError(
@@ -148,7 +155,10 @@ export async function queueCancellationNoticeEmail(
       body: input.body,
     });
     const attachments: EmailAttachmentRef[] = [
-      { artifactId: notice.artifactId!, filename: `${receipt.receiptNumber}-cancelled.pdf` },
+      { artifactId: notice.artifactId, filename: `${receipt.receiptNumber}-notice-of-cancellation.pdf` },
+      ...(stampedCopy?.artifactId
+        ? [{ artifactId: stampedCopy.artifactId, filename: `${receipt.receiptNumber}-cancelled.pdf` }]
+        : []),
     ];
     const message = await ctx.tx.emailMessage.create({
       data: {
@@ -166,7 +176,7 @@ export async function queueCancellationNoticeEmail(
     await ctx.log({
       subjectType: 'Receipt',
       subjectId: receipt.id,
-      after: { cancellationNoticeEmailMessageId: message.id, eoFormId: notice.id, toAddress },
+      after: { cancellationNoticeEmailMessageId: message.id, cancellationNoticeId: notice.id, toAddress },
     });
     return { receiptId: receipt.id, emailMessageId: message.id, toAddress };
   });

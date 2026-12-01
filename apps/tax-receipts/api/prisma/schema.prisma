@@ -176,6 +176,16 @@ enum EOFormKind {
   OTHER
 }
 
+/// Why a receipt was cancelled, as EO's sample Notice of Cancellation
+/// lists the reasons (#187).
+enum CancellationReason {
+  INELIGIBLE_SOURCE
+  OVER_CONTRIBUTION
+  CORRECTION
+  LOST_ORIGINAL
+  OTHER
+}
+
 enum ArtifactKind {
   PDF
   CSV
@@ -225,6 +235,7 @@ enum ChangeLogSubjectType {
   LeadershipContestant
   AssociationName
   CampaignName
+  CancellationNotice
   ReceiptSettings
   QomonSettings
 }
@@ -534,6 +545,7 @@ model Receipt {
   entityReportLinks EntityReportReceipt[]
   eoForms           EOForm[]
   reprints          ReceiptReprint[]
+  cancellationNotices CancellationNotice[]
   emailMessages     EmailMessage[]
   printBatchItems   PrintBatchItem[]
 
@@ -701,6 +713,37 @@ model EntityReportReceipt {
   @@map("entity_report_receipt")
 }
 
+/// A Notice of Cancellation sent to the contributor of a cancelled receipt
+/// (#187; EFA s. 17(9), EO evaluation row 62, Party CFO Handbook p. 52, 53
+/// and 66): EO's sample form, filled from the receipt plus what the party
+/// CFO records here. Append-only: a corrected notice is a new row, and the
+/// newest one is the receipt's notice. Kept with the receipt so its copy can
+/// go to EO with the financial statements. Separate from the receipt's
+/// stamped CANCELLED copy (the `CANCELLATION` EOForm).
+model CancellationNotice {
+  id                         String             @id @default(cuid())
+  receiptId                  String
+  reasonCategory             CancellationReason
+  explanation                String
+  refundChequeEnclosed       Boolean
+  replacementReceiptEnclosed Boolean
+  /// the replacement printed on the notice, when one is enclosed
+  replacementReceiptNumber   String?
+  /// the party CFO's name and phone as signed, copied from ReceiptSettings
+  signedByName               String
+  signedByPhone              String
+  signedOn                   DateTime
+  artifactId                 String
+  createdByUserId            String?
+  createdAt                  DateTime           @default(now())
+
+  receipt  Receipt  @relation(fields: [receiptId], references: [id])
+  artifact Artifact @relation(fields: [artifactId], references: [id])
+
+  @@index([receiptId])
+  @@map("cancellation_notice")
+}
+
 model EOForm {
   id          String     @id @default(cuid())
   kind        EOFormKind
@@ -757,6 +800,7 @@ model Artifact {
   workItems       WorkItem[]
   receiptReprints ReceiptReprint[]
   printBatches    PrintBatch[]
+  cancellationNotices CancellationNotice[]
 
   @@map("artifact")
 }
@@ -1117,6 +1161,10 @@ enum ReceiptLayout {
 model ReceiptSettings {
   id              String        @id @default("singleton")
   receiptLayout   ReceiptLayout @default(LEGACY)
+  /// the party CFO who signs every Notice of Cancellation, for every entity
+  /// (#187); blank until recorded, and a notice cannot be generated then
+  partyCfoName    String        @default("")
+  partyCfoPhone   String        @default("")
   updatedByUserId String?
   updatedAt       DateTime      @updatedAt
 

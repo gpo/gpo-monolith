@@ -17,7 +17,7 @@ import {
 import type { SessionUser } from '../plugins/auth.js';
 import { getQomonSettings, QomonKeyRequiredError, setQomonSettings } from '../qomon/settings.js';
 import { listRecipientNames, setAssociationName, setCampaignName } from '../receipts/recipient.js';
-import { getReceiptSettings, setReceiptLayout } from '../receipts/settings.js';
+import { getReceiptSettings, setPartyCfoSignatory, setReceiptLayout } from '../receipts/settings.js';
 import { runValidationForAllContributions } from '../validation/run.js';
 
 /**
@@ -130,6 +130,25 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       if (!auth.ok) return reply.code(auth.code).send({ error: auth.error });
       const { receiptLayout, reason } = request.body;
       return reply.send(await setReceiptLayout(app.prisma, { userId: auth.user.id, reason }, receiptLayout));
+    },
+  });
+
+  // The party CFO who signs every Notice of Cancellation (#187).
+  r.route({
+    method: 'PUT',
+    url: '/admin/receipt-settings/party-cfo',
+    schema: {
+      body: z.object({
+        partyCfoName: z.string().trim().min(1).max(200),
+        partyCfoPhone: z.string().trim().min(1).max(50),
+        reason: z.string().trim().min(3),
+      }),
+    },
+    handler: async (request, reply) => {
+      const auth = requireAdmin(request.user as SessionUser | undefined, request.ability);
+      if (!auth.ok) return reply.code(auth.code).send({ error: auth.error });
+      const { reason, ...signatory } = request.body;
+      return reply.send(await setPartyCfoSignatory(app.prisma, { userId: auth.user.id, reason }, signatory));
     },
   });
 

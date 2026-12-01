@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
+import { setPartyCfoSignatory } from '../receipts/settings.js';
 import { setKillSwitch } from '../auth/kill-switch.js';
 import { hashPassword } from '../auth/password.js';
 import { withChangeLog } from '../changelog/write.js';
@@ -513,6 +514,11 @@ describe('cancellation notice routes (EO evaluation row 62)', () => {
       await ctx.log({ subjectType: 'Contribution', subjectId: contribution.id, after });
     });
 
+    await setPartyCfoSignatory(prisma, { userId: baseline.cfoUserId, reason: 'signatory' }, {
+      partyCfoName: 'Pat Treasurer',
+      partyCfoPhone: '416-555-0100',
+    });
+
     storageDir = await mkdtemp(path.join(tmpdir(), 'gpo-cancellation-notice-test-'));
     app = await buildApp({ prisma, sessionSecret: SECRET, artifactStorageDir: storageDir });
     await app.ready();
@@ -548,6 +554,24 @@ describe('cancellation notice routes (EO evaluation row 62)', () => {
     expect(res.statusCode).toBe(200);
   }
 
+  const noticePayload = {
+    reasonCategory: 'INELIGIBLE_SOURCE',
+    explanation: 'The contribution came from a corporation.',
+    refundChequeEnclosed: true,
+    replacementReceiptEnclosed: false,
+    reason: 'notice for the donor',
+  };
+
+  async function generateNotice(email: string, password: string, payload: Record<string, unknown> = noticePayload) {
+    const cookie = await login(email, password);
+    return app.inject({
+      method: 'POST',
+      url: `/receipts/${receiptId}/cancellation-notice`,
+      cookies: { [cookie.name]: cookie.value },
+      payload,
+    });
+  }
+
   async function emailNotice(email: string, password: string) {
     const cookie = await login(email, password);
     return app.inject({
@@ -558,11 +582,11 @@ describe('cancellation notice routes (EO evaluation row 62)', () => {
     });
   }
 
-  it('404s the notice for a receipt that is not cancelled, then serves the watermarked PDF once it is', async () => {
+  it('404s the stamped copy for a receipt that is not cancelled, then serves it once it is', async () => {
     const cookie = await login('bookkeeper@gpo.test', 'bookkeeper-pass-phrase');
     const before = await app.inject({
       method: 'GET',
-      url: `/receipts/${receiptId}/cancellation-notice`,
+      url: `/receipts/${receiptId}/cancelled-copy`,
       cookies: { [cookie.name]: cookie.value },
     });
     expect(before.statusCode).toBe(404);
@@ -570,13 +594,59 @@ describe('cancellation notice routes (EO evaluation row 62)', () => {
     await cancel();
     const after = await app.inject({
       method: 'GET',
-      url: `/receipts/${receiptId}/cancellation-notice`,
+      url: `/receipts/${receiptId}/cancelled-copy`,
       cookies: { [cookie.name]: cookie.value },
     });
     expect(after.statusCode).toBe(200);
     expect(after.headers['content-type']).toBe('application/pdf');
     expect(after.headers['content-disposition']).toContain('GPO-00402510-cancelled.pdf');
     expect(after.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+  });
+
+  it('generates the Notice of Cancellation for a cancelled receipt, kept apart from the stamped copy (#187)', async () => {
+    expect((await generateNotice('admin@gpo.test', 'admin-pass-phrase')).statusCode).toBe(409); // still issued
+    await cancel();
+    expect((await generateNotice('bookkeeper@gpo.test', 'bookkeeper-pass-phrase')).statusCode).toBe(403);
+
+    const cookie = await login('bookkeeper@gpo.test', 'bookkeeper-pass-phrase');
+    const draft = await app.inject({
+      method: 'GET',
+      url: `/receipts/${receiptId}/cancellation-notice/draft`,
+      cookies: { [cookie.name]: cookie.value },
+    });
+    expect(draft.statusCode).toBe(200);
+    expect(draft.json()).toMatchObject({
+      facts: { receiptNumber: 'GPO-00402510', issuingEntity: 'Green Party of Ontario', amountCents: 5_000 },
+      signatory: { name: 'Pat Treasurer', phone: '416-555-0100' },
+      notices: [],
+    });
+    const none = await app.inject({
+      method: 'GET',
+      url: `/receipts/${receiptId}/cancellation-notice`,
+      cookies: { [cookie.name]: cookie.value },
+    });
+    expect(none.statusCode).toBe(404);
+
+    const res = await generateNotice('admin@gpo.test', 'admin-pass-phrase');
+    expect(res.statusCode).toBe(201);
+    const pdf = await app.inject({
+      method: 'GET',
+      url: `/receipts/${receiptId}/cancellation-notice`,
+      cookies: { [cookie.name]: cookie.value },
+    });
+    expect(pdf.statusCode).toBe(200);
+    expect(pdf.headers['content-disposition']).toContain('GPO-00402510-notice-of-cancellation.pdf');
+    const copy = await prisma.eOForm.findFirstOrThrow({ where: { receiptId, kind: 'CANCELLATION' } });
+    const notice = await prisma.cancellationNotice.findUniqueOrThrow({ where: { id: res.json().id } });
+    expect(notice.artifactId).not.toBe(copy.artifactId);
+
+    // a replacement can't be enclosed for a receipt that was never replaced
+    const replacement = await generateNotice('admin@gpo.test', 'admin-pass-phrase', {
+      ...noticePayload,
+      replacementReceiptEnclosed: true,
+    });
+    expect(replacement.statusCode).toBe(422);
+    expect(replacement.json().error).toMatch(/no replacement receipt/);
   });
 
   it('409s emailing the notice for a receipt that is still issued', async () => {
@@ -590,8 +660,16 @@ describe('cancellation notice routes (EO evaluation row 62)', () => {
     expect(res.statusCode).toBe(403);
   });
 
-  it('queues the notice to the donor once, attaching the cancelled copy, and change-logs it', async () => {
+  it('409s emailing before the Notice of Cancellation is generated', async () => {
     await cancel();
+    const res = await emailNotice('admin@gpo.test', 'admin-pass-phrase');
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toMatch(/no Notice of Cancellation yet/);
+  });
+
+  it('queues the notice to the donor once, attaching the notice and the stamped copy, and change-logs it', async () => {
+    await cancel();
+    const generated = await generateNotice('admin@gpo.test', 'admin-pass-phrase');
     const res = await emailNotice('admin@gpo.test', 'admin-pass-phrase');
     expect(res.statusCode).toBe(202);
     expect(res.json().toAddress).toBe('dana@example.org');
@@ -599,8 +677,12 @@ describe('cancellation notice routes (EO evaluation row 62)', () => {
     const message = await prisma.emailMessage.findUniqueOrThrow({ where: { id: res.json().emailMessageId } });
     expect(message).toMatchObject({ purpose: 'CANCELLATION', receiptId, status: 'QUEUED', subject: emailPayload.subject });
     expect(message.textBody).toContain('Re: Receipt GPO-00402510');
-    const notice = await prisma.eOForm.findFirstOrThrow({ where: { receiptId, kind: 'CANCELLATION' } });
-    expect(message.attachments).toEqual([{ artifactId: notice.artifactId, filename: 'GPO-00402510-cancelled.pdf' }]);
+    const copy = await prisma.eOForm.findFirstOrThrow({ where: { receiptId, kind: 'CANCELLATION' } });
+    const notice = await prisma.cancellationNotice.findUniqueOrThrow({ where: { id: generated.json().id } });
+    expect(message.attachments).toEqual([
+      { artifactId: notice.artifactId, filename: 'GPO-00402510-notice-of-cancellation.pdf' },
+      { artifactId: copy.artifactId, filename: 'GPO-00402510-cancelled.pdf' },
+    ]);
 
     const entry = await prisma.changeLogEntry.findFirstOrThrow({
       where: { subjectType: 'Receipt', subjectId: receiptId, reason: emailPayload.reason },
@@ -617,12 +699,14 @@ describe('cancellation notice routes (EO evaluation row 62)', () => {
       await ctx.log({ subjectType: 'Contact', subjectId: contactId, after });
     });
     await cancel();
+    await generateNotice('admin@gpo.test', 'admin-pass-phrase');
     const res = await emailNotice('admin@gpo.test', 'admin-pass-phrase');
     expect(res.statusCode).toBe(422);
   });
 
   it('is sent by the dispatcher for the cancelled receipt, even with the kill switch engaged', async () => {
     await cancel();
+    await generateNotice('admin@gpo.test', 'admin-pass-phrase');
     await emailNotice('admin@gpo.test', 'admin-pass-phrase');
     await setKillSwitch(prisma, { userId: baseline.cfoUserId, reason: 'EO request' }, true);
 

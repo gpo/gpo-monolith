@@ -307,9 +307,14 @@ function EmailDetailView({ id }: { id: string }) {
         <Text size="xs" c="dimmed">
           Attempts: {d.attempts}
         </Text>
-        {d.receiptId && (
+        {d.receiptId && d.purpose === 'RECEIPT' && (
           <Text component="a" href={api.receiptPdfUrl(d.receiptId)} target="_blank" rel="noreferrer" size="xs" c="blue">
             Attached receipt PDF
+          </Text>
+        )}
+        {d.purpose !== 'RECEIPT' && d.attachments.length > 0 && (
+          <Text size="xs" c="dimmed">
+            Attached: {d.attachments.map((a) => a.filename).join(', ')}
           </Text>
         )}
       </Group>
