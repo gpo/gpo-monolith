@@ -100,7 +100,7 @@ While engaged:
 - receipt emails and print batches are held;
 - cancelling receipts and other corrections that do not issue a new
   receipt still work, so mistakes can be fixed;
-- donor pre-check emails and cancellation notices still go out.
+- donor pre-check emails and Notices of Cancellation still go out.
 
 ## Qomon
 
@@ -137,6 +137,15 @@ change needs a reason and is recorded in the change log (subject
 The setting applies to every receipt rendered from then on (issues,
 reissues, reprints, and corrections). Receipts already stored are never
 re-rendered. Changing it needs a reason.
+
+### Notice of Cancellation signatory
+
+**Admin > Receipts** also records the party CFO who signs every
+[Notice of Cancellation](corrections.md#notice-of-cancellation): their
+name and phone, which print on the notice beside the authorized
+signature. A notice cannot be generated until both are recorded. Each
+notice keeps the name and phone it was signed with, so a change applies to
+notices generated from then on. Changing them needs a reason.
 
 ## Emails
 

@@ -6,7 +6,7 @@ import { enterManualPayment } from '../src/payments/manual-entry.js';
 import { issueReceipt } from '../src/receipts/issue.js';
 import { getReceiptSettings, setReceiptLayout } from '../src/receipts/settings.js';
 import { runValidationForAllContributions } from '../src/validation/run.js';
-import { ensureRecipientNames } from './seed-recipient-names.js';
+import { ensureNoticeSignatory, ensureRecipientNames } from './seed-recipient-names.js';
 
 /**
  * EO evaluation demo data. Everything the live demo of the Elections Ontario
@@ -345,6 +345,7 @@ async function main(): Promise<void> {
   }
   // receipts name their recipient from these (#185); kept if already there
   await ensureRecipientNames(prisma, cfo.id);
+  await ensureNoticeSignatory(prisma, cfo.id);
 
   console.log(`Seeded logins: password set to "${DEMO_PASSWORD}"`);
   // bcrypt directly, at hashPassword's cost: hashPassword enforces the

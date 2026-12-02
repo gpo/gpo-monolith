@@ -23,6 +23,11 @@ import type { AssociationName, CampaignName, Prisma, PrismaClient } from '../gen
  *  every receipt as well (Party CFO Handbook p. 66). */
 export const PARTY_LEGAL_NAME = 'Green Party of Ontario';
 
+/** The party's mailing address and phone, as the receipt letterhead prints
+ *  them. The Notice of Cancellation prints them too (#187). */
+export const PARTY_MAILING_ADDRESS = ['PO Box 1132 Station F', 'Toronto, ON M4Y 2T8'] as const;
+export const PARTY_PHONE = '(416) 977-7476';
+
 type Db = PrismaClient | Prisma.TransactionClient;
 
 /** What decides a receipt's recipient: the fields of its contribution. A

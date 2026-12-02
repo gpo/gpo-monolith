@@ -66,7 +66,7 @@ const DETAIL = {
     {
       id: 'a1',
       amountCents: 10_000,
-      receipt: { id: 'r1', receiptNumber: 'GPO-00402510', status: 'ISSUED', issueDate: '2026-03-02T00:00:00.000Z', cancellationNotice: null },
+      receipt: { id: 'r1', receiptNumber: 'GPO-00402510', status: 'ISSUED', issueDate: '2026-03-02T00:00:00.000Z', recipientName: 'Green Party of Ontario', cancellation: null },
     },
   ],
   rtdInclusions: [],
@@ -110,6 +110,25 @@ const RESULT = {
   validationFailures: [],
 };
 
+const NOTICE_DRAFT = {
+  facts: {
+    receiptId: 'r1',
+    receiptNumber: 'GPO-00402510',
+    contributorName: 'Dana Donor',
+    contributorEmail: 'dana@example.org',
+    contributorAddress: ['1 Main St', 'Toronto ON M1M1M1'],
+    issuingEntity: 'Green Party of Ontario',
+    amountCents: 10_000,
+    form: 'Monetary',
+    acceptedFrom: '2026-03-01T12:00:00.000Z',
+    acceptedThrough: '2026-03-01T12:00:00.000Z',
+    issueDate: '2026-03-02T00:00:00.000Z',
+    replacementReceiptNumber: null,
+  },
+  signatory: { name: 'Pat Treasurer', phone: '416-555-0100' },
+  notices: [],
+};
+
 let calls: Array<{ url: string; method?: string; body?: string }> = [];
 let plan: typeof PLAN = PLAN;
 let me = ME;
@@ -132,6 +151,10 @@ beforeEach(() => {
       if (u.endsWith('/corrections') && init?.method === 'POST') {
         detailStatus = 'SUPERSEDED'; // the server retires the row on commit
         return jsonResponse(RESULT, 201);
+      }
+      if (u.endsWith('/receipts/r1/cancellation-notice/draft')) return jsonResponse(NOTICE_DRAFT);
+      if (u.endsWith('/receipts/r1/cancellation-notice') && init?.method === 'POST') {
+        return jsonResponse({ id: 'n1', receiptId: 'r1' }, 201);
       }
       if (u.endsWith('/receipts/r1/reprint')) return jsonResponse({ reprintId: 'rp1', kind: 'LOST_COPY', status: 'LOST' }, 201);
       if (u.endsWith('/payments/p1') && init?.method === 'PATCH') return jsonResponse({ id: 'p1' });
@@ -277,6 +300,83 @@ test('a lost receipt reads LOST in Allocations & receipts (EO row 59)', async ()
   const row = (await screen.findByText('GPO-00402510')).closest('tr')!;
   expect(within(row).getByText('LOST')).toBeInTheDocument();
   expect(within(row).queryByText('ISSUED')).not.toBeInTheDocument();
+});
+
+test('generates a Notice of Cancellation for a cancelled receipt, apart from its stamped copy (#187)', async () => {
+  detail = {
+    ...DETAIL,
+    allocations: DETAIL.allocations.map((a) => ({
+      ...a,
+      receipt: {
+        ...a.receipt,
+        status: 'CANCELLED',
+        cancellation: { hasCancelledCopy: true, notice: null, email: null },
+      },
+    })),
+  };
+  renderDetail();
+  const row = (await screen.findByText('GPO-00402510')).closest('tr')!;
+  expect(within(row).getByRole('link', { name: 'Cancelled copy' })).toHaveAttribute(
+    'href',
+    '/api/receipts/r1/cancelled-copy',
+  );
+  expect(within(row).getByText('No Notice of Cancellation yet')).toBeInTheDocument();
+  // nothing to email until the notice exists
+  expect(within(row).queryByRole('button', { name: 'Email to donor' })).not.toBeInTheDocument();
+
+  fireEvent.click(within(row).getByRole('button', { name: 'Generate notice' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(await within(dialog).findByText(/Signed by/)).toHaveTextContent('Signed by Pat Treasurer, party CFO, 416-555-0100');
+  expect(within(dialog).getByText(/Issued by Green Party of Ontario: \$100\.00/)).toBeInTheDocument();
+  const generate = within(dialog).getByRole('button', { name: 'Generate notice' });
+  expect(generate).toBeDisabled();
+  // nothing to enclose: the receipt was not reissued
+  expect(within(dialog).getByLabelText(/A replacement receipt is enclosed/)).toBeDisabled();
+
+  fireEvent.click(within(dialog).getByLabelText('Contribution from an ineligible source'));
+  fireEvent.change(within(dialog).getByLabelText('Explanation'), { target: { value: 'Corporate cheque.' } });
+  fireEvent.click(within(dialog).getByLabelText('A refund cheque is enclosed'));
+  fireEvent.change(within(dialog).getByLabelText('Reason (required)'), { target: { value: 'notice for Dana' } });
+  fireEvent.click(generate);
+
+  await waitFor(() =>
+    expect(calls.some((c) => c.url.endsWith('/receipts/r1/cancellation-notice') && c.method === 'POST')).toBe(true),
+  );
+  const call = calls.find((c) => c.url.endsWith('/receipts/r1/cancellation-notice') && c.method === 'POST')!;
+  expect(JSON.parse(call.body!)).toEqual({
+    reasonCategory: 'INELIGIBLE_SOURCE',
+    explanation: 'Corporate cheque.',
+    refundChequeEnclosed: true,
+    replacementReceiptEnclosed: false,
+    reason: 'notice for Dana',
+  });
+});
+
+test('a generated notice opens, and can be emailed to the donor', async () => {
+  detail = {
+    ...DETAIL,
+    allocations: DETAIL.allocations.map((a) => ({
+      ...a,
+      receipt: {
+        ...a.receipt,
+        status: 'CANCELLED',
+        cancellation: {
+          hasCancelledCopy: true,
+          notice: { id: 'n1', reasonCategory: 'INELIGIBLE_SOURCE', createdAt: '2026-04-02T15:00:00.000Z' },
+          email: null,
+        },
+      },
+    })),
+  };
+  renderDetail();
+  const row = (await screen.findByText('GPO-00402510')).closest('tr')!;
+  expect(within(row).getByRole('link', { name: 'Notice of Cancellation' })).toHaveAttribute(
+    'href',
+    '/api/receipts/r1/cancellation-notice',
+  );
+  expect(within(row).getByRole('button', { name: 'New notice' })).toBeInTheDocument();
+  fireEvent.click(within(row).getByRole('button', { name: 'Email to donor' }));
+  expect(await screen.findByText(/with the Notice of Cancellation attached, and the stamped cancelled copy/)).toBeInTheDocument();
 });
 
 const MANUAL = {

@@ -4,7 +4,7 @@ import { issueCombinedReceipt, issueReceipt } from '../src/receipts/issue.js';
 import { withChangeLog } from '../src/changelog/write.js';
 import { reissueReceipt } from '../src/corrections/cancel.js';
 import { reprintReceipt } from '../src/corrections/reprint.js';
-import { ensureRecipientNames } from './seed-recipient-names.js';
+import { ensureNoticeSignatory, ensureRecipientNames } from './seed-recipient-names.js';
 import { createLeadershipContestant } from '../src/leadership/contestants.js';
 import { enterManualPayment } from '../src/payments/manual-entry.js';
 import { runValidationForAllContributions } from '../src/validation/run.js';
@@ -1243,6 +1243,7 @@ async function main(): Promise<void> {
 
   console.log('Recipient legal names (#185):');
   await ensureRecipientNames(prisma, cfo.id);
+  await ensureNoticeSignatory(prisma, cfo.id);
 
   console.log('Group 1 — validation rule coverage + RTD row-inclusion prep:');
   for (const fixture of GROUP_1_FIXTURES) {
