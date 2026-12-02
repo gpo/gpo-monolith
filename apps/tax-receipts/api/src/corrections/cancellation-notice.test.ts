@@ -20,7 +20,7 @@ describe('renderCancellationNoticePdf (EO item 5.2, evaluation row 61)', () => {
       acceptedAt: new Date('2026-03-01T00:00:00Z'),
       eligibleAmountCents: 10_000,
       isGoodsServices: false,
-      politicalEntityLabel: 'Green Party of Ontario',
+      recipientName: 'Green Party of Ontario',
       eoContributorId: '10000001',
       contributorName: 'Dana Donor',
       addressLine1: '1 Main St',
