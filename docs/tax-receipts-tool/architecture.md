@@ -98,6 +98,44 @@ CI is `.github/workflows/tax-receipts-ci.yml`: lint, typecheck, tests
 (against a Postgres service container), and builds, on every PR touching
 `apps/tax-receipts/**` or `packages/**`.
 
+### Claude Code cloud sessions
+
+Cloud sessions don't use Docker for Postgres: Docker Hub rate-limits image
+pulls from them (HTTP 429). They run the image's Postgres 16 instead, on
+:5432, which differs from CI's 17. The `gpo-monolith` cloud environment is
+set up as follows (copy it to recreate the environment):
+
+| Setting | Value |
+| --- | --- |
+| Network | Limited: package registries, plus `binaries.prisma.sh` (Prisma engine download) |
+| Environment variable | `DATABASE_URL=postgresql://gpo:gpo@localhost:5432/tax_receipts_test?schema=public` |
+| Secrets | None: tests mock Qomon, Resend, and BigQuery |
+
+Setup script (runs once per environment build, from the folder holding the
+checkout):
+
+```bash
+#!/bin/bash
+set +e
+if [ -d gpo-monolith ]; then
+  cd gpo-monolith
+  corepack enable
+  pnpm install --frozen-lockfile || echo "gpo-monolith: pnpm install failed" >> ~/.cloud-setup-errors.log
+  pnpm build || echo "gpo-monolith: pnpm build failed" >> ~/.cloud-setup-errors.log
+  pg_ctlcluster 16 main start
+  su postgres -c "psql -qc \"CREATE ROLE gpo LOGIN SUPERUSER PASSWORD 'gpo'\"" || true
+  su postgres -c "psql -qc 'CREATE DATABASE tax_receipts_test OWNER gpo'" || true
+  su postgres -c "psql -qc 'CREATE DATABASE tax_receipts_dev OWNER gpo'" || true
+  pg_ctlcluster 16 main stop
+fi
+exit 0
+```
+
+Running processes don't persist from the build, so
+`.claude/hooks/start-postgres.sh` (a SessionStart hook) starts Postgres in
+each cloud session. With that and the variable above, `pnpm check` runs
+unchanged.
+
 ## Deploying
 
 `apps/tax-receipts/Dockerfile` builds three images from the repo root: `api`
