@@ -35,17 +35,20 @@ const EXPLANATION: Record<Kind, string> = {
 export function ReceiptActions({
   receipt,
   donorName,
-  defaultLabel,
+  currentRecipient,
   onDone,
 }: {
-  receipt: { id: string; receiptNumber: string; status: string };
+  /** `recipientName` is what the receipt printed (null on one issued before
+   *  recipients were recorded) */
+  receipt: { id: string; receiptNumber: string; status: string; recipientName: string | null };
   donorName: string;
-  defaultLabel: string;
+  /** what a new receipt for the contribution prints today: its name, or why
+   *  Cedar has none (#185) */
+  currentRecipient: { name: string | null; missing: string | null };
   onDone: () => void;
 }) {
   const [kind, setKind] = useState<Kind | null>(null);
   const [reason, setReason] = useState('');
-  const [label, setLabel] = useState(defaultLabel);
   const [name, setName] = useState(donorName);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -57,14 +60,14 @@ export function ReceiptActions({
           await api.cancelReceipt(receipt.id, reason);
           return 'Receipt cancelled.';
         case 'REISSUE': {
-          const r = await api.reissueReceipt(receipt.id, { reason, politicalEntityLabel: label });
+          const r = await api.reissueReceipt(receipt.id, { reason });
           return `Reissued as ${r.newReceiptNumber}.`;
         }
         case 'LOST_COPY':
-          await api.reprintReceipt(receipt.id, { kind, reason, politicalEntityLabel: label });
+          await api.reprintReceipt(receipt.id, { kind, reason });
           return 'Copy generated; the receipt is now LOST.';
         case 'CORRECTED':
-          await api.reprintReceipt(receipt.id, { kind, reason, politicalEntityLabel: label, correctedName: name });
+          await api.reprintReceipt(receipt.id, { kind, reason, correctedName: name });
           return 'Reprint generated with the corrected spelling.';
         default:
           throw new Error('choose an action');
@@ -80,7 +83,16 @@ export function ReceiptActions({
   });
 
   if (!isLiveReceipt(receipt.status)) return null;
-  const needsLabel = kind === 'REISSUE' || kind === 'LOST_COPY' || kind === 'CORRECTED';
+  // A reissue names the recipient from current data; a reprint keeps the one
+  // the receipt printed. Neither is typed (#185).
+  const printsRecipient =
+    kind === 'REISSUE'
+      ? currentRecipient
+      : kind === 'LOST_COPY' || kind === 'CORRECTED'
+        ? receipt.recipientName
+          ? { name: receipt.recipientName, missing: null }
+          : currentRecipient
+        : null;
 
   return (
     <>
@@ -112,13 +124,12 @@ export function ReceiptActions({
             {kind === 'CORRECTED' && (
               <TextInput label="Corrected name" value={name} onChange={(e) => setName(e.currentTarget.value)} />
             )}
-            {needsLabel && (
-              <TextInput
-                label="Received-by label (as it prints on the receipt)"
-                value={label}
-                onChange={(e) => setLabel(e.currentTarget.value)}
-              />
+            {printsRecipient?.name && (
+              <Text size="sm">
+                Received by: <strong>{printsRecipient.name}</strong>
+              </Text>
             )}
+            {printsRecipient?.missing && <Alert color="red">{printsRecipient.missing}</Alert>}
             <TextInput
               label="Reason (required)"
               value={reason}
@@ -131,7 +142,9 @@ export function ReceiptActions({
                 onClick={() => run.mutate()}
                 loading={run.isPending}
                 disabled={
-                  reason.trim().length < 3 || (needsLabel && label.trim().length === 0) || (kind === 'CORRECTED' && name.trim().length === 0)
+                  reason.trim().length < 3 ||
+                  Boolean(printsRecipient?.missing) ||
+                  (kind === 'CORRECTED' && name.trim().length === 0)
                 }
               >
                 Confirm

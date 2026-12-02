@@ -28,8 +28,8 @@ import {
 } from '../api.js';
 import { describeRuleRef } from '../rule-labels.js';
 import { PageHeader } from '../components/PageHeader.js';
-import { entityKindLabel, leadershipLabelNote } from '../entity-kind.js';
-import { defaultPoliticalEntityLabel, money } from './contribution-detail.js';
+import { entityKindLabel } from '../entity-kind.js';
+import { money } from './contribution-detail.js';
 
 /**
  * Per-space issuance wizard (tickets 3.12 and 3.6, screens.md screen 6):
@@ -82,7 +82,6 @@ export function SpaceIssuancePage(params: SpaceIssuanceParams) {
 
   const [active, setActive] = useState(0);
   const [reason, setReason] = useState('');
-  const [politicalEntityLabel, setPoliticalEntityLabel] = useState<string | null>(null);
   const [deliveryOverride, setDeliveryOverride] = useState<'' | 'EMAIL' | 'MAIL'>('');
   const [genError, setGenError] = useState<string | null>(null);
   const [genResult, setGenResult] = useState<SpaceIssuanceResult | null>(null);
@@ -91,8 +90,6 @@ export function SpaceIssuancePage(params: SpaceIssuanceParams) {
   const [precheckBody, setPrecheckBody] = useState('');
   const [precheckError, setPrecheckError] = useState<string | null>(null);
   const [precheckResult, setPrecheckResult] = useState<SendDonorPrechecksResult | null>(null);
-
-  const effectiveLabel = (politicalEntityLabel ?? defaultPoliticalEntityLabel(entityKind)).trim();
 
   const sendPrecheck = useMutation({
     mutationFn: () =>
@@ -114,7 +111,6 @@ export function SpaceIssuancePage(params: SpaceIssuanceParams) {
     mutationFn: () =>
       api.issueSpaceReceipts(periodId, entityKind, ridingNumber, {
         reason,
-        politicalEntityLabel: effectiveLabel,
         delivery: deliveryOverride || undefined,
         combinePerDonor,
       }),
@@ -152,7 +148,17 @@ export function SpaceIssuancePage(params: SpaceIssuanceParams) {
             </Alert>
           ) : preview.data ? (
             <Stack gap="md" mt="md">
-              {preview.data.blocked ? (
+              {preview.data.recipientMissing && (
+                <Alert color="red" title="A recipient's legal name is missing">
+                  {preview.data.recipientMissing}
+                </Alert>
+              )}
+              {preview.data.recipientName && (
+                <Text size="sm">
+                  Every receipt is received by: <strong>{preview.data.recipientName}</strong>
+                </Text>
+              )}
+              {preview.data.blockers.length > 0 ? (
                 <Card withBorder>
                   <Stack gap="xs">
                     <Text fw={600} c="orange">
@@ -372,13 +378,13 @@ export function SpaceIssuancePage(params: SpaceIssuanceParams) {
               This will issue {preview.data?.totals.receiptCount ?? '—'} receipt(s) totalling{' '}
               {preview.data ? money(preview.data.totals.amountCents) : '—'}.
             </Text>
-            <TextInput
-              label="Received-by label (as it should print on every receipt)"
-              placeholder="e.g. Green Party of Ontario"
-              description={leadershipLabelNote(entityKind)}
-              value={politicalEntityLabel ?? defaultPoliticalEntityLabel(entityKind)}
-              onChange={(e) => setPoliticalEntityLabel(e.currentTarget.value)}
-            />
+            <Text size="sm">
+              {preview.data?.recipientName
+                ? `Received by: ${preview.data.recipientName}`
+                : entityKind === 'LEADERSHIP'
+                  ? 'Received by: each receipt names its own leadership contestant.'
+                  : ''}
+            </Text>
             <NativeSelect
               label="Delivery override"
               description="Leave as-is to use each donor's own preference (defaulting to mail)."
@@ -404,7 +410,7 @@ export function SpaceIssuancePage(params: SpaceIssuanceParams) {
               <Button
                 onClick={() => generate.mutate()}
                 loading={generate.isPending}
-                disabled={!canIssue || reason.trim().length < 3 || effectiveLabel.length === 0}
+                disabled={!canIssue || reason.trim().length < 3 || Boolean(preview.data?.recipientMissing)}
               >
                 Generate receipts
               </Button>

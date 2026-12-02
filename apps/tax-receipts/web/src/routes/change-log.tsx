@@ -47,6 +47,8 @@ const SUBJECT_TYPES = [
   'EmailDeliverySettings',
   'Role',
   'LeadershipContestant',
+  'AssociationName',
+  'CampaignName',
   'ReceiptSettings',
   'QomonSettings',
   'CardPayment',

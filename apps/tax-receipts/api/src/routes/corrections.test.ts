@@ -69,7 +69,7 @@ describe('correction routes (corrections.md actions 4, 5, 6, 8, 9, 12)', () => {
     storageDir = await mkdtemp(path.join(tmpdir(), 'gpo-corrections-route-test-'));
     const issued = await issueReceipt(
       { prisma, storageDir },
-      { contributionId, actorUserId: baseline.cfoUserId, reason: 'issue', politicalEntityLabel: 'Green Party of Ontario' },
+      { contributionId, actorUserId: baseline.cfoUserId, reason: 'issue' },
     );
     receiptId = issued.id;
 
@@ -102,7 +102,6 @@ describe('correction routes (corrections.md actions 4, 5, 6, 8, 9, 12)', () => {
     amountCents: 8_000,
     paymentAmountCents: 8_000,
     reason: 'the cheque was for $80',
-    politicalEntityLabel: 'Green Party of Ontario',
   });
 
   it('requires authentication', async () => {
@@ -146,7 +145,6 @@ describe('correction routes (corrections.md actions 4, 5, 6, 8, 9, 12)', () => {
       receiptId,
       toContactId: robinId,
       reason: 'the cheque was Robin\'s',
-      politicalEntityLabel: 'Green Party of Ontario',
     });
     expect(res.statusCode).toBe(201);
     expect(res.json().issuedReceipts[0].contactId).toBe(robinId);
@@ -158,7 +156,6 @@ describe('correction routes (corrections.md actions 4, 5, 6, 8, 9, 12)', () => {
       contributionId,
       parts: [{ amountCents: 6_000 }, { amountCents: 4_000, contactId: robinId }],
       reason: 'joint cheque',
-      politicalEntityLabel: 'Green Party of Ontario',
     });
     expect(res.statusCode).toBe(201);
     expect(res.json().createdContributionIds).toHaveLength(2);
@@ -178,7 +175,6 @@ describe('correction routes (corrections.md actions 4, 5, 6, 8, 9, 12)', () => {
       contributionId,
       parts: [{ amountCents: 10_000, entityKind: 'CA', ridingNumber: 12 }],
       reason: 'over the party limit',
-      entityLabels: { 'CA:12': 'Brampton West CA' },
     };
     expect((await post('/corrections', ADMIN, body)).statusCode).toBe(403);
     const ok = await post('/corrections', CFO, body);
@@ -240,7 +236,7 @@ describe('correction routes (corrections.md actions 4, 5, 6, 8, 9, 12)', () => {
       await cancelReceipt({ prisma, storageDir }, { receiptId, actorUserId: baseline.cfoUserId, reason: 'combine' });
       const combined = await issueCombinedReceipt(
         { prisma, storageDir },
-        { contributionIds: [contributionId, second.id], actorUserId: baseline.cfoUserId, reason: 'combine', politicalEntityLabel: 'Green Party of Ontario' },
+        { contributionIds: [contributionId, second.id], actorUserId: baseline.cfoUserId, reason: 'combine' },
       );
       receiptId = combined.id;
       return second.id;
@@ -250,7 +246,6 @@ describe('correction routes (corrections.md actions 4, 5, 6, 8, 9, 12)', () => {
       const secondId = await consolidatedReceipt();
       const body = {
         reason: 'two receipts please',
-        politicalEntityLabel: 'Green Party of Ontario',
         groups: [{ contributionIds: [contributionId] }, { contributionIds: [secondId] }],
       };
       const preview = await post(`/receipts/${receiptId}/split-preview`, ADMIN, body);
@@ -268,7 +263,6 @@ describe('correction routes (corrections.md actions 4, 5, 6, 8, 9, 12)', () => {
       const res = await post(`/receipts/${receiptId}/reprint`, ADMIN, {
         kind: 'LOST_COPY',
         reason: 'donor lost it',
-        politicalEntityLabel: 'Green Party of Ontario',
       });
       expect(res.statusCode).toBe(201);
       expect(res.json()).toMatchObject({ kind: 'LOST_COPY', status: 'LOST' });
@@ -290,13 +284,11 @@ describe('correction routes (corrections.md actions 4, 5, 6, 8, 9, 12)', () => {
         kind: 'CORRECTED',
         correctedName: 'Robin Recipient',
         reason: 'wrong person',
-        politicalEntityLabel: 'Green Party of Ontario',
       });
       expect(res.statusCode).toBe(409);
       const missing = await post(`/receipts/${receiptId}/reprint`, ADMIN, {
         kind: 'CORRECTED',
         reason: 'no name',
-        politicalEntityLabel: 'Green Party of Ontario',
       });
       expect(missing.statusCode).toBe(422);
     });
@@ -307,7 +299,6 @@ describe('correction routes (corrections.md actions 4, 5, 6, 8, 9, 12)', () => {
         survivorId: robinId,
         mergedAwayId: danaId,
         reason: 'same person',
-        politicalEntityLabel: 'Green Party of Ontario',
       });
       expect(preview.statusCode).toBe(200);
       expect(preview.json().changes).toHaveLength(1);
@@ -317,7 +308,6 @@ describe('correction routes (corrections.md actions 4, 5, 6, 8, 9, 12)', () => {
         survivorId: robinId,
         mergedAwayId: danaId,
         reason: 'same person',
-        politicalEntityLabel: 'Green Party of Ontario',
       });
       expect(done.statusCode).toBe(201);
       expect((await prisma.contact.findUniqueOrThrow({ where: { id: danaId } })).mergedIntoId).toBe(robinId);

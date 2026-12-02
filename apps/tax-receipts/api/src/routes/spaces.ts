@@ -59,7 +59,6 @@ export async function spaceRoutes(
 
   const IssueSpaceReceiptsBody = z.object({
     reason: z.string().min(3),
-    politicalEntityLabel: z.string().min(1),
     delivery: ReceiptDelivery.optional(),
     combinePerDonor: z.boolean().optional(),
   });
@@ -87,7 +86,6 @@ export async function spaceRoutes(
           entityKind: request.params.entityKind,
           actorUserId: user.id,
           reason: request.body.reason,
-          politicalEntityLabel: request.body.politicalEntityLabel,
           delivery: request.body.delivery,
           combinePerDonor: request.body.combinePerDonor,
         },

@@ -76,7 +76,6 @@ describe('receipt issuance (ticket 3.1)', () => {
         contributionId: contribution.id,
         actorUserId: baseline.cfoUserId,
         reason: 'issue test receipt',
-        politicalEntityLabel: 'Green Party of Ontario',
       },
     );
 
@@ -134,7 +133,6 @@ describe('receipt issuance (ticket 3.1)', () => {
           contributionId: contribution.id,
           actorUserId: baseline.cfoUserId,
           reason: 'issue test receipt',
-          politicalEntityLabel: 'Green Party of Ontario',
         },
       );
       const receipt = await prisma.receipt.findUniqueOrThrow({ where: { id }, include: { pdfArtifact: true } });
@@ -173,7 +171,6 @@ describe('receipt issuance (ticket 3.1)', () => {
           contributionId: contribution.id,
           actorUserId: baseline.cfoUserId,
           reason: 'blocked',
-          politicalEntityLabel: 'Green Party of Ontario',
         },
       ),
     ).rejects.toThrow(/kill switch/);
@@ -192,7 +189,6 @@ describe('receipt issuance (ticket 3.1)', () => {
           actorUserId: baseline.cfoUserId,
           reason: 'over-allocate',
           amountCents: 4_500,
-          politicalEntityLabel: 'Green Party of Ontario',
         },
       ),
     ).rejects.toBeInstanceOf(AllocationOverageError);
@@ -210,7 +206,6 @@ describe('receipt issuance (ticket 3.1)', () => {
         actorUserId: baseline.cfoUserId,
         reason: 'first receipt',
         amountCents: 6_000,
-        politicalEntityLabel: 'Green Party of Ontario',
       },
     );
 
@@ -222,7 +217,6 @@ describe('receipt issuance (ticket 3.1)', () => {
           actorUserId: baseline.cfoUserId,
           reason: 'second receipt, too big',
           amountCents: 5_000,
-          politicalEntityLabel: 'Green Party of Ontario',
         },
       ),
     ).rejects.toBeInstanceOf(AllocationOverageError);
@@ -234,7 +228,6 @@ describe('receipt issuance (ticket 3.1)', () => {
         actorUserId: baseline.cfoUserId,
         reason: 'second receipt, fits',
         amountCents: 4_000,
-        politicalEntityLabel: 'Green Party of Ontario',
       },
     );
     expect(second.amountCents).toBe(4_000);
@@ -251,7 +244,6 @@ describe('receipt issuance (ticket 3.1)', () => {
         contributionId: contribution.id,
         actorUserId: baseline.cfoUserId,
         reason: 'no address',
-        politicalEntityLabel: 'Green Party of Ontario',
       },
     ).catch((e: unknown) => e);
 
@@ -275,7 +267,6 @@ describe('receipt issuance (ticket 3.1)', () => {
         contributionId: contribution.id,
         actorUserId: baseline.cfoUserId,
         reason: 'no street',
-        politicalEntityLabel: 'Green Party of Ontario',
       },
     ).catch((e: unknown) => e);
 
@@ -294,7 +285,6 @@ describe('receipt issuance (ticket 3.1)', () => {
           contributionId: 'does-not-exist',
           actorUserId: baseline.cfoUserId,
           reason: 'missing',
-          politicalEntityLabel: 'Green Party of Ontario',
         },
       ),
     ).rejects.toBeInstanceOf(ContributionNotFoundError);
@@ -311,7 +301,6 @@ describe('receipt issuance (ticket 3.1)', () => {
           contributionId: contribution.id,
           actorUserId: baseline.cfoUserId,
           reason: 'no metadata',
-          politicalEntityLabel: 'Green Party of Ontario',
         },
       ),
     ).rejects.toBeInstanceOf(ReceiptIssuanceValidationError);

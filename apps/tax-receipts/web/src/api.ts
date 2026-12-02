@@ -81,6 +81,8 @@ export interface Me {
     administerUsers: boolean;
     /** periods, limits, holidays, ridings, contestants, receipts, emails (settings.administer) */
     administerSettings: boolean;
+    /** record the legal names receipts print for associations and campaigns (recipientNames.manage, #185) */
+    manageRecipientNames: boolean;
     /** sysadmin-only functions: Qomon, dev tools (system.manage) */
     manageSystem: boolean;
     /** read every record, including the change log's who-did-what (records.readAll) */
@@ -223,6 +225,10 @@ export interface ContributionDetail {
     processedDate: string | null;
     sourceCode: string;
     exceptionReason: string | null;
+    /** what a receipt for it prints as its recipient (#185), or null with
+     *  `recipientMissing` naming the legal name Cedar doesn't have */
+    recipientName: string | null;
+    recipientMissing: string | null;
   } | null;
   allocations: Array<{
     id: string;
@@ -232,6 +238,8 @@ export interface ContributionDetail {
       receiptNumber: string;
       status: string;
       issueDate: string;
+      /** the recipient it printed; null on one issued before it was recorded */
+      recipientName: string | null;
       /** a cancelled receipt's notice (EO row 62); null when there is none */
       cancellationNotice: {
         /** the latest email of it to the donor, if any */
@@ -275,8 +283,6 @@ export interface CorrectionPart {
 
 interface CorrectionCommon {
   reason: string;
-  politicalEntityLabel?: string;
-  entityLabels?: Record<string, string>;
 }
 
 export type CorrectionRequest =
@@ -317,10 +323,12 @@ export interface CorrectionPlan {
     ridingNumber: number | null;
     totalAmountCents: number;
     replacesReceiptNumber: string | null;
+    /** what the new receipt prints as its recipient (#185); null when Cedar
+     *  has no legal name for it, which is also a blocker */
+    recipientName: string | null;
   }>;
   owedToEo: Array<{ kind: 'DC1A' | 'RETURN_NOTE'; description: string }>;
   dirtyReports: Array<{ entityReportId: string; kind: string; periodId: number; filed: boolean }>;
-  labelsNeeded: Array<{ entityKind: string; ridingNumber: number | null; key: string }>;
   followUps: string[];
   blockers: string[];
 }
@@ -455,7 +463,6 @@ export interface ReprintInput {
   kind: 'LOST_COPY' | 'CORRECTED';
   reason: string;
   correctedName?: string;
-  politicalEntityLabel: string;
 }
 
 // --- manual entry (D12; api/src/payments) -----------------------------------
@@ -533,14 +540,12 @@ export interface IssueReceiptInput {
   reason: string;
   amountCents?: number;
   delivery?: 'EMAIL' | 'MAIL';
-  politicalEntityLabel: string;
 }
 
 export interface IssueCombinedReceiptInput {
   contributionIds: string[];
   reason: string;
   delivery?: 'EMAIL' | 'MAIL';
-  politicalEntityLabel: string;
 }
 
 export interface IssuedReceipt {
@@ -628,6 +633,11 @@ export interface SpaceIssuancePreview {
   blockers: SpaceIssuanceBlocker[];
   lines: SpaceIssuanceLine[];
   totals: SpaceIssuanceTotals;
+  /** what every receipt in the space prints as its recipient (#185); null
+   *  for leadership (each names its contestant) or when a name is missing */
+  recipientName: string | null;
+  /** the legal name Cedar is missing, which blocks the space */
+  recipientMissing: string | null;
 }
 
 export interface SpaceIssuanceRowResult {
@@ -648,7 +658,6 @@ export interface SpaceIssuanceResult {
 
 export interface IssueSpaceReceiptsInput {
   reason: string;
-  politicalEntityLabel: string;
   delivery?: 'EMAIL' | 'MAIL';
   /** one combined receipt per donor rather than one per contribution */
   combinePerDonor?: boolean;
@@ -874,6 +883,18 @@ export interface RidingRow {
 }
 
 /** A leadership contestant (EO evaluation row 25; api/src/leadership). */
+export interface RecipientNames {
+  associations: Array<{ ridingNumber: number; ridingName: string | null; name: string | null; updatedAt: string | null }>;
+  campaigns: Array<{
+    periodId: number;
+    periodName: string;
+    ridingNumber: number;
+    ridingName: string | null;
+    name: string;
+    updatedAt: string;
+  }>;
+}
+
 export interface LeadershipContestantRow {
   id: string;
   name: string;
@@ -1268,7 +1289,7 @@ export const api = {
     request<ReallocationProposal>(`/contributions/${contributionId}/reallocation-proposal`),
   cancelReceipt: (receiptId: string, reason: string) =>
     request<{ receiptId: string }>(`/receipts/${receiptId}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
-  reissueReceipt: (receiptId: string, input: { reason: string; politicalEntityLabel: string }) =>
+  reissueReceipt: (receiptId: string, input: { reason: string }) =>
     request<{ newReceiptNumber: string }>(`/receipts/${receiptId}/reissue`, { method: 'POST', body: JSON.stringify(input) }),
   reprintReceipt: (receiptId: string, input: ReprintInput) =>
     request<{ reprintId: string; kind: string }>(`/receipts/${receiptId}/reprint`, {
@@ -1438,6 +1459,17 @@ export const api = {
       body: JSON.stringify({ ...(mode ? { mode } : {}), ...(ridingNumber ? { ridingNumber } : {}) }),
     }),
   listRidings: () => request<{ data: RidingRow[] }>('/admin/ridings'),
+  listRecipientNames: () => request<RecipientNames>('/admin/recipient-names'),
+  setAssociationName: (ridingNumber: number, input: { name: string; reason: string }) =>
+    request<{ ridingNumber: number; name: string }>(`/admin/recipient-names/associations/${ridingNumber}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
+  setCampaignName: (periodId: number, ridingNumber: number, input: { name: string; reason: string }) =>
+    request<{ periodId: number; ridingNumber: number; name: string }>(
+      `/admin/recipient-names/campaigns/${periodId}/${ridingNumber}`,
+      { method: 'PUT', body: JSON.stringify(input) },
+    ),
   listLeadershipContestants: () => request<{ data: LeadershipContestantRow[] }>('/admin/leadership-contestants'),
   createLeadershipContestant: (input: { name: string; contestName: string; reason: string }) =>
     request<LeadershipContestantRow>('/admin/leadership-contestants', { method: 'POST', body: JSON.stringify(input) }),

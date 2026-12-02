@@ -171,6 +171,8 @@ export const ChangeLogSubjectType = z.enum([
   'EmailDeliverySettings',
   'Role',
   'LeadershipContestant',
+  'AssociationName',
+  'CampaignName',
   'ReceiptSettings',
   'QomonSettings',
   'CardPayment',

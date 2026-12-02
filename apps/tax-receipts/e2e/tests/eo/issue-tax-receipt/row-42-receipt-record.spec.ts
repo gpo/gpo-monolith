@@ -103,7 +103,7 @@ test.describe('Issue Tax Receipt: receipt records and audit', () => {
     expect(afterEditText).not.toContain('RENAMED');
 
     // 6. Contrast: as cfo, on the contribution page choose the receipt's 'Correct' menu then
-    //    'Reissue this receipt', fill Reason 'E2E reissue after address fix', keep the label, click
+    //    'Reissue this receipt', fill Reason 'E2E reissue after address fix', click
     //    Confirm. Fetch the replacement receipt's PDF.
     await page.goto(contributionHref);
     await page.getByRole('button', { name: `Correct receipt ${receiptNumber}` }).click();

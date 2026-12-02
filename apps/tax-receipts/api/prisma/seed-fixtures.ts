@@ -4,6 +4,7 @@ import { issueCombinedReceipt, issueReceipt } from '../src/receipts/issue.js';
 import { withChangeLog } from '../src/changelog/write.js';
 import { reissueReceipt } from '../src/corrections/cancel.js';
 import { reprintReceipt } from '../src/corrections/reprint.js';
+import { ensureRecipientNames } from './seed-recipient-names.js';
 import { createLeadershipContestant } from '../src/leadership/contestants.js';
 import { enterManualPayment } from '../src/payments/manual-entry.js';
 import { runValidationForAllContributions } from '../src/validation/run.js';
@@ -800,7 +801,6 @@ async function ensureGroup3(cfoUserId: string): Promise<void> {
       contributionIds,
       actorUserId: cfoUserId,
       reason: 'phase-3 fixture: one receipt for both contributions (EO evaluation rows 43, 46)',
-      politicalEntityLabel: 'Green Party of Ontario',
     },
   );
 
@@ -1044,15 +1044,12 @@ async function ensureGroup4Fixture(
   const issued: string[] = [];
   for (const [i, p] of f.parts.entries()) {
     if (!p.issue) continue;
-    // a leadership receipt prints its contestant's name instead
-    const politicalEntityLabel = p.entityKind === 'CA' ? `York-Simcoe ${p.ridingNumber}` : 'Green Party of Ontario';
     const receipt = await issueReceipt(
       { prisma, storageDir: STORAGE_DIR },
       {
         contributionId: contributions[i]!.id,
         actorUserId: cfoUserId,
         reason: `fixture: issued so the 9503 reports can be generated (${f.demonstrates})`,
-        politicalEntityLabel,
         delivery: f.deliveryPreference,
       },
     );
@@ -1065,7 +1062,6 @@ async function ensureGroup4Fixture(
           receiptId: receipt.id,
           actorUserId: cfoUserId,
           reason: `fixture: reissued, so the 9503 PARTY ALL report has a status C row and its replacement (${f.demonstrates})`,
-          politicalEntityLabel,
         },
       );
       issued.push(`${reissued.newReceiptNumber} (replaces ${receipt.receiptNumber})`);
@@ -1077,7 +1073,6 @@ async function ensureGroup4Fixture(
           actorUserId: cfoUserId,
           reason: `fixture: donor reported the receipt lost (${f.demonstrates})`,
           kind: 'LOST_COPY',
-          politicalEntityLabel,
         },
       );
       issued.push(`(${receipt.receiptNumber} marked lost, COPY reprinted)`);
@@ -1142,7 +1137,7 @@ async function ensureGroup1Fixture(f: Group1Fixture): Promise<void> {
     });
   }
 
-  const contribution = await createSeedContribution({
+  await createSeedContribution({
     contactId: contact.id,
     qomonTransactionId: f.qomonTransactionId,
     amountCents: f.amountCents,
@@ -1224,7 +1219,6 @@ async function ensureGroup2Fixture(f: Group2Fixture, cfoUserId: string): Promise
         contributionId: contribution.id,
         actorUserId: cfoUserId,
         reason: `fixture: pre-issued so this space's preview excludes it (${f.demonstrates})`,
-        politicalEntityLabel: 'Green Party of Ontario',
       },
     );
     console.log(`  created + pre-issued ${receipt.receiptNumber}: ${f.contactName} — ${f.demonstrates}`);
@@ -1246,6 +1240,9 @@ async function main(): Promise<void> {
   await ensurePeriod(SPACE_A_PERIOD_ID, 'Fixture — clean space (not a real EO period)', 'ANNUAL', [], '2028-01-01T05:00:00Z', '2029-01-01T05:00:00Z');
   await ensurePeriod(EO_EVALUATION_PERIOD_ID, 'Fixture — EO evaluation (not a real EO period)', 'ANNUAL', [], '2029-01-01T05:00:00Z', '2030-01-01T05:00:00Z');
   await ensurePeriod(CONSOLIDATION_PERIOD_ID, 'Fixture — consolidated receipt (not a real EO period)', 'ANNUAL', [], '2030-01-01T05:00:00Z', '2031-01-01T05:00:00Z');
+
+  console.log('Recipient legal names (#185):');
+  await ensureRecipientNames(prisma, cfo.id);
 
   console.log('Group 1 — validation rule coverage + RTD row-inclusion prep:');
   for (const fixture of GROUP_1_FIXTURES) {

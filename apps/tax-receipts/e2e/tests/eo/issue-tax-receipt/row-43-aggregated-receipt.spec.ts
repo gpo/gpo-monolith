@@ -76,7 +76,8 @@ test.describe('Issue Tax Receipt: issuance and receipt contents', () => {
     await boxes.nth(0).check();
     await boxes.nth(1).check();
     await expect(page.getByText('One receipt for 2 contributions, totalling $65.00.')).toBeVisible();
-    await expect(page.getByRole('textbox', { name: /Received-by label/ })).toHaveValue('Green Party of Ontario');
+    await expect(page.getByText('The receipt names the recipient these contributions were made to.')).toBeVisible();
+    await expect(page.getByRole('textbox', { name: /Received-by label/ })).toHaveCount(0);
     const reason = page.getByRole('textbox', { name: /Reason/ });
     await expect(reason).toBeVisible();
     const issue = page.getByRole('button', { name: 'Issue one receipt' });

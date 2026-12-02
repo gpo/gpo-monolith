@@ -34,8 +34,6 @@ export interface MergeContactsInput {
   reason: string;
   /** why these are the same person; required when an RTD-reported contribution moves */
   evidence?: string;
-  politicalEntityLabel?: string;
-  entityLabels?: Record<string, string>;
   delivery?: ReceiptDelivery;
 }
 
@@ -78,8 +76,6 @@ export async function mergeContacts(prisma: PrismaClient, input: MergeContactsIn
     actorUserId: input.actorUserId,
     reason: input.reason,
     changes,
-    politicalEntityLabel: input.politicalEntityLabel,
-    entityLabels: input.entityLabels,
     delivery: input.delivery,
     // a tool-owned contact (D13) has no Qomon record to merge
     extraFollowUps:

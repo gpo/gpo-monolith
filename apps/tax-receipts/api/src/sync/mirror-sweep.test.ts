@@ -199,8 +199,8 @@ describe.each([
 
     // the import's writes go through the guarded change-log path, one entry
     // per created row: the new contact first (D13), then the payment and
-    // contribution in one cascade
-    const all = await prisma.changeLogEntry.findMany();
+    // contribution in one cascade (the baseline's association names aside)
+    const all = await prisma.changeLogEntry.findMany({ where: { subjectType: { not: 'AssociationName' } } });
     expect(all.map((e) => e.subjectType).sort()).toEqual([
       'Contact',
       'Contribution',

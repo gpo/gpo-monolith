@@ -129,7 +129,6 @@ export async function issueSpace(
   opts: {
     entity?: 'PARTY' | 'CAMPAIGN';
     ridingNumber?: number;
-    label?: string;
     delivery?: string;
     oneReceiptPerDonor?: boolean;
     reason?: string;
@@ -147,9 +146,6 @@ export async function issueSpace(
   }
   await expect(combineSwitch).toBeChecked({ checked: opts.oneReceiptPerDonor ?? false });
   await page.getByRole('button', { name: 'Next: generate' }).click();
-  if (opts.label !== undefined) {
-    await page.getByRole('textbox', { name: 'Received-by label (as it should print on every receipt)' }).fill(opts.label);
-  }
   if (opts.delivery) await page.getByLabel('Delivery override').selectOption({ label: opts.delivery });
   await page.getByRole('textbox', { name: 'Reason for this issuance run (required)' }).fill(opts.reason ?? 'E2E issue');
   const generate = page.getByRole('button', { name: 'Generate receipts' });

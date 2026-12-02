@@ -84,24 +84,3 @@ export async function assertLeadershipAttribution(
     throw new LeadershipContestantError(`${contestant.name} is no longer an active leadership contestant`);
   }
 }
-
-/**
- * The "Received By" wording printed on a receipt. For a leadership
- * contribution it is the contestant's own name from the registry, whatever
- * the operator typed: a leadership space holds every contestant's
- * contributions, so one label for the whole batch would print one
- * contestant's name on another's receipts. Every other kind keeps the
- * operator's label (that wording is still a compliance question, PHASE-3-NOTES).
- */
-export async function receiptEntityLabel(
-  prisma: PrismaClient,
-  contribution: { entityKind: EntityKind; leadershipContestantId: string | null },
-  operatorLabel: string,
-): Promise<string> {
-  if (contribution.entityKind !== 'LEADERSHIP' || contribution.leadershipContestantId === null) return operatorLabel;
-  const contestant = await prisma.leadershipContestant.findUnique({
-    where: { id: contribution.leadershipContestantId },
-    select: { name: true },
-  });
-  return contestant?.name ?? operatorLabel;
-}

@@ -89,7 +89,6 @@ describe('per-space issuance (ticket 3.12, first slice)', () => {
         ...SPACE,
         actorUserId: baseline.cfoUserId,
         reason: 'first pass',
-        politicalEntityLabel: 'Green Party of Ontario',
       },
     );
 
@@ -126,7 +125,6 @@ describe('per-space issuance (ticket 3.12, first slice)', () => {
           ...SPACE,
           actorUserId: baseline.cfoUserId,
           reason: 'should not run',
-          politicalEntityLabel: 'Green Party of Ontario',
         },
       ),
     ).rejects.toThrow(SpaceIssuanceBlockedError);
@@ -145,7 +143,6 @@ describe('per-space issuance (ticket 3.12, first slice)', () => {
         ...SPACE,
         actorUserId: baseline.cfoUserId,
         reason: 'space issuance',
-        politicalEntityLabel: 'Green Party of Ontario',
       },
     );
     expect(first.succeeded).toBe(2);
@@ -165,7 +162,6 @@ describe('per-space issuance (ticket 3.12, first slice)', () => {
         ...SPACE,
         actorUserId: baseline.cfoUserId,
         reason: 'straggler follow-up',
-        politicalEntityLabel: 'Green Party of Ontario',
       },
     );
     expect(second.succeeded).toBe(1);
@@ -208,7 +204,7 @@ describe('per-space issuance (ticket 3.12, first slice)', () => {
 
     const result = await issueReceiptsForSpace(
       { prisma, storageDir },
-      { ...SPACE, actorUserId: baseline.cfoUserId, reason: 'annual run', politicalEntityLabel: 'Green Party of Ontario', combinePerDonor: true },
+      { ...SPACE, actorUserId: baseline.cfoUserId, reason: 'annual run', combinePerDonor: true },
     );
     expect(result).toMatchObject({ succeeded: 3, failed: 0 });
 
@@ -248,7 +244,6 @@ describe('per-space issuance (ticket 3.12, first slice)', () => {
         ...SPACE,
         actorUserId: baseline.cfoUserId,
         reason: 'partial batch',
-        politicalEntityLabel: 'Green Party of Ontario',
       },
     );
     expect(result.succeeded).toBe(1);

@@ -15,7 +15,7 @@ async function pdfOfFirstResult(page: Page): Promise<string> {
 test.describe('Issue Tax Receipt: issuance and receipt contents', () => {
   test('Row 49: Political entity name on the receipt, party and campaign', async ({ page }) => {
     const sfx = newSuffix();
-    const campaignLabel = `York-Simcoe Green Campaign E2E ${sfx}`;
+    const campaignName = `121 - Campaign to Elect E2E Candidate ${sfx} - 2024`;
 
     // 2. (setup for both cases) As sysadmin create an ANNUAL period and a GENERAL_ELECTION period.
     await signIn(page, 'sysadmin');
@@ -42,7 +42,7 @@ test.describe('Issue Tax Receipt: issuance and receipt contents', () => {
     });
     await signOut(page);
 
-    // 1. Party case. Issue from the ANNUAL period with label 'Green Party of Ontario'; fetch the PDF.
+    // 1. Party case. Issue from the ANNUAL period; a party receipt is received by 'Green Party of Ontario'; fetch the PDF.
     await signIn(page, 'cfo');
     await issueSpace(page, partyPeriodId, { reason: `E2E issue ${sfx}` });
     const partyText = await pdfOfFirstResult(page);
@@ -57,18 +57,31 @@ test.describe('Issue Tax Receipt: issuance and receipt contents', () => {
       /^Total amount\s*\$25\.00$/,
     );
 
-    // 4. Next: generate; the label is blank for a campaign, so type it with the reason, then generate.
-    await issueSpace(page, gePeriodId, {
-      entity: 'CAMPAIGN',
-      ridingNumber: 121,
-      label: campaignLabel,
-      reason: `E2E issue ${sfx}`,
-    });
+    // 4. The new election has no campaign name for riding 121 yet, so issuance is refused and says which name.
+    await expect(page.getByText(/no legal name for the campaign in riding 121/)).toBeVisible();
+    await page.getByRole('button', { name: 'Next: generate' }).click();
+    await expect(page.getByRole('button', { name: 'Generate receipts' })).toBeDisabled();
+    await expect(page.getByRole('textbox', { name: /Received-by label/ })).toHaveCount(0);
+
+    // 5. The party CFO records the campaign's legal name under Admin > Recipient names.
+    await page.goto('/admin/recipient-names');
+    await page.getByRole('button', { name: 'New campaign name' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Election').selectOption({ label: `E2E ${sfx}g` });
+    await dialog.getByRole('textbox', { name: 'Riding number' }).fill('121');
+    await dialog.getByRole('textbox', { name: 'Legal name' }).fill(campaignName);
+    await dialog.getByRole('textbox', { name: 'Reason (required)' }).fill(`E2E campaign name ${sfx}`);
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('cell', { name: campaignName })).toBeVisible();
+
+    // 6. Issue; the recipient comes from the contribution and the registry, with nothing typed.
+    await issueSpace(page, gePeriodId, { entity: 'CAMPAIGN', ridingNumber: 121, reason: `E2E issue ${sfx}` });
     await expect(page.getByText('1 issued, 0 failed.')).toBeVisible();
 
-    // 5. Fetch the PDF.
+    // 7. Fetch the PDF.
     const campaignText = await pdfOfFirstResult(page);
-    expect(campaignText).toContain(`Received By: ${campaignLabel}`);
+    expect(campaignText).toContain(`Received By: ${campaignName}`);
     expect(campaignText).not.toContain('Received By: Green Party of Ontario');
   });
 });

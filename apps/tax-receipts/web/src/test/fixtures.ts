@@ -29,6 +29,7 @@ export const ME: Me = {
     correctReceipts: true,
     administerUsers: true,
     administerSettings: true,
+    manageRecipientNames: true,
     manageSystem: true,
     readAllRecords: true,
   },

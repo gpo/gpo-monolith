@@ -135,6 +135,7 @@ function meWith(can: Partial<Me['can']>): Me {
       administerKillSwitch: false,
       administerUsers: false,
       administerSettings: false,
+      manageRecipientNames: false,
       manageSystem: false,
       readAllRecords: false,
       editContributions: false,

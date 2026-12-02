@@ -25,7 +25,7 @@ Each scenario that says "Recipe R" runs this with its own suffix `S` (for exampl
 R1. As sysadmin, open /admin/periods. Fill Id (EO period id) with `96000 + random(0..999)` (retry with a new number if the id already appears in the table), Name `E2E <S>`, Kind ANNUAL (variant: GENERAL_ELECTION for campaign scenarios), Starts at (UTC) `2024-01-01T00:00`, Ends at (UTC) `2024-02-01T00:00` (the field is a datetime-local input, so a plain date is rejected as "Malformed value"), Reason `E2E period`. Save period is disabled until every field and the reason are filled; then click it and expect "Saved. Validation re-run against every mirrored contribution." and a new table row with the id.
 R2. As admin, open /contributors, choose "Add a contributor". Fill First name `Iris`, Last name `Issuer<S>`, Email `iris.<S>@e2e.test`, leave Contributor type Individual, and fill the address ALL-OR-NOTHING: Street number `77`, Street `Maple Ave`, City `Ottawa`, Province ON (select), Postal code `K1A 0B1`, Country `CA`, Reason `E2E contributor`. "Add contributor" stays disabled until the required fields and reason are filled. Submitting lands on /contributors/<id> showing "Address: 77 Maple Ave, Ottawa ON K1A 0B1, CA" and the badge "Waiting to copy to Qomon" (Qomon is off in e2e; Cedar keeps every contributor and Qomon only gets a copy).
 R3. As admin, open /payments/new ("Add a payment"). Type the surname in "Donor who paid" and choose the "Iris Issuer<S> (email)" option, fill Amount ($) (for example 50), "Received on" `2024-01-10`, leave Method Cheque, choose the contribution's Period `E2E <S>` explicitly in the Period select (the "Derived from the date" default can pick a different period if another scenario's window overlaps), Reason `E2E payment`. "Save payment" is disabled until the reason is filled. Expect "Payment recorded". Use "Enter another payment" for more payments. The contribution section can set Recipient (Party, Constituency association, Campaign, Leadership contestant), Riding (a type-ahead, choose "121 . York-Simcoe"), "Accepted on", and the checkbox "Donor received goods or services" with "Non-deductible ($)".
-R4. As cfo, open `/spaces/<periodId>/PARTY/issue` (for a campaign: `/spaces/<periodId>/CAMPAIGN/issue?ridingNumber=121`). Review shows "Receipts", "Total amount", a donor table (Donor, Contributions, Amount, Delivery), and the switch "One receipt per donor" (on by default). Choose "Next: generate". Received-by label is prefilled "Green Party of Ontario" for a party space (blank for a campaign; type it). Delivery override select has "Use each donor's preference", "Force mail for all", "Force email for all". Fill "Reason for this issuance run (required)" `E2E issue`; "Generate receipts" is disabled until then. Expect "1 issued, 0 failed." (count varies), the row's receipt number `GPO-00######`, the amount, and a "View PDF" link.
+R4. As cfo, open `/spaces/<periodId>/PARTY/issue` (for a campaign: `/spaces/<periodId>/CAMPAIGN/issue?ridingNumber=121`). Review shows "Receipts", "Total amount", a donor table (Donor, Contributions, Amount, Delivery), and the switch "One receipt per donor" (on by default). Choose "Next: generate". The recipient is never typed: the step shows "Received by: Green Party of Ontario" for a party space, or the campaign's legal name from Admin > Recipient names (a red alert, and Generate disabled, when it is not recorded). Delivery override select has "Use each donor's preference", "Force mail for all", "Force email for all". Fill "Reason for this issuance run (required)" `E2E issue`; "Generate receipts" is disabled until then. Expect "1 issued, 0 failed." (count varies), the row's receipt number `GPO-00######`, the amount, and a "View PDF" link.
 
 Mutates for R as a whole: creates one period, one contributor, one to three payments and their receipts, all uniquely named. No seeded fixture is touched.
 
@@ -106,7 +106,7 @@ Mutates for R as a whole: creates one period, one contributor, one to three paym
     - expect: 'Tick two or more contributions to issue one receipt for all of them.' appears above the Contributions table, with a checkbox per row labelled 'Select the contribution of <date>'.
   5. Tick both checkboxes (match by role checkbox and name /Select the contribution of/, since the date text is locale-formatted).
     - expect: Text 'One receipt for 2 contributions, totalling $65.00.'
-    - expect: A Received-by label field prefilled 'Green Party of Ontario' and a 'Reason (required)' field appear; the 'Issue one receipt' button is disabled until the reason has 3 or more characters.
+    - expect: The note 'The receipt names the recipient these contributions were made to.' and a 'Reason (required)' field appear, with no Received-by label field; the 'Issue one receipt' button is disabled until the reason has 3 or more characters.
   6. Fill the reason 'E2E combine' and click 'Issue one receipt'.
     - expect: A green alert 'Issued GPO-00###### for $65.00.' with a 'View PDF' link.
   7. Fetch that PDF.
@@ -126,16 +126,20 @@ Mutates for R as a whole: creates one period, one contributor, one to three paym
 **File:** `tests/eo/issue-tax-receipt/row-49-political-entity-name.spec.ts`
 
 **Steps:**
-  1. Party case. Recipe R1 to R4 (ANNUAL period, label 'Green Party of Ontario'); fetch the PDF.
+  1. Party case. Recipe R1 to R4 (ANNUAL period; a party receipt is received by 'Green Party of Ontario'); fetch the PDF.
     - expect: Text contains 'Received By: Green Party of Ontario'.
   2. Campaign case with its own period. As sysadmin create a second period of Kind GENERAL_ELECTION (an ANNUAL period never has an active campaign, so a campaign contribution in it opens an A2 work item that blocks the space; a seeded BY_ELECTION period cannot be created in the UI because the form has no riding field). Window 2024-01-01T00:00 to 2024-02-01T00:00. As admin add a contributor (R2) and a payment (R3) with Recipient 'Campaign', Riding '121 . York-Simcoe', $25, received 2024-01-12, Period set to the GE period.
     - expect: Payment recorded.
   3. As cfo open /spaces/<gePeriodId>/CAMPAIGN/issue?ridingNumber=121.
     - expect: Header 'Period <id> . Riding 121 . Campaign', no blocking work items, one receipt of $25.00.
-  4. Choose 'Next: generate'. The Received-by label is BLANK for a campaign, so 'Generate receipts' stays disabled until a label and reason are entered. Fill label 'York-Simcoe Green Campaign E2E' and the reason, then click 'Generate receipts'.
+  4. The new election has no campaign name for riding 121 yet.
+    - expect: A red alert naming 'no legal name for the campaign in riding 121'; after 'Next: generate', 'Generate receipts' stays disabled and there is no Received-by label field to type into.
+  5. Open /admin/recipient-names, click 'New campaign name', choose the GE period under Election, Riding number 121, Legal name '121 - Campaign to Elect E2E Candidate <suffix> - 2024', a reason, and Save.
+    - expect: The modal closes and the campaigns table lists the name.
+  6. Issue the campaign space again (R4, nothing typed but the reason).
     - expect: '1 issued, 0 failed.'
-  5. Fetch the PDF.
-    - expect: Text contains 'Received By: York-Simcoe Green Campaign E2E' (the campaign label, not 'Green Party of Ontario').
+  7. Fetch the PDF.
+    - expect: Text contains 'Received By: 121 - Campaign to Elect E2E Candidate <suffix> - 2024' and not 'Received By: Green Party of Ontario'.
 
 #### 1.7. Row 50: Contribution acceptance date on the receipt ('Received on')
 
@@ -288,7 +292,7 @@ Mutates for R as a whole: creates one period, one contributor, one to three paym
   2. As sysadmin open /admin/change-log, Subject type Receipt, Subject id <receipt id>.
     - expect: An entry whose Changes cell reads 'status' and whose dialog shows Before 'ISSUED' and After 'LOST', and a reprint entry (Changes 'Created') whose dialog shows a 'kind' of LOST_COPY.
   3. Live. Recipe R1 to R4 with one $50 payment (own data). On the contribution page open the receipt's 'Correct' button (its accessible name is 'Correct receipt GPO-...') and choose the menu item 'Reprint as a lost-receipt copy'.
-    - expect: A modal titled 'Reprint as a lost-receipt copy: GPO-...' explaining it reprints unaltered, stamped COPY, and that the receipt keeps its number, stays valid, and is not cancelled; Received-by label prefilled 'Green Party of Ontario'; Confirm disabled until a reason of 3 or more characters is filled.
+    - expect: A modal titled 'Reprint as a lost-receipt copy: GPO-...' explaining it reprints unaltered, stamped COPY, and that the receipt keeps its number, stays valid, and is not cancelled; 'Received by: Green Party of Ontario' shown (not editable); Confirm disabled until a reason of 3 or more characters is filled.
   4. Fill reason 'E2E lost' and click Confirm.
     - expect: The modal shows 'Copy generated; the receipt is now LOST.'
     - expect: After closing, the receipt row reads LOST with the same number, and the 'Cancel' and 'Reissue' options remain available.
@@ -355,7 +359,7 @@ Mutates for R as a whole: creates one period, one contributor, one to three paym
   2. Fetch the newer receipt's 'View PDF' and extract text.
     - expect: Contains 'This cancels and replaces receipt #' followed by the CANCELLED row's number (read it from the page).
   3. Live. Recipe R1 to R4 with one $50 payment. On the contribution page choose the receipt's 'Correct' menu then 'Reissue this receipt'.
-    - expect: Modal 'Reissue this receipt: GPO-...' explaining it cancels and issues a replacement from current data; Received-by label prefilled; Confirm disabled until a reason is filled.
+    - expect: Modal 'Reissue this receipt: GPO-...' explaining it cancels and issues a replacement from current data; the recipient shown as 'Received by: ...' (not editable); Confirm disabled until a reason is filled.
   4. Fill reason 'E2E reissue' and click Confirm.
     - expect: The modal shows 'Reissued as GPO-00######.'
     - expect: The contribution page lists two rows: the original CANCELLED and the new number ISSUED, and the new number is the original plus a later sequence number.

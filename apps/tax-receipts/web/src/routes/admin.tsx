@@ -29,6 +29,7 @@ import { IMPLEMENTED_RULE_REFS } from '@gpo/tax-receipts-core/validation/rules.j
 import { api, type AdminUserRow, type Me, type RidingImportRow, type RidingRow } from '../api.js';
 import { EmailsSection } from './admin-emails.js';
 import { LeadershipContestantsSection } from './admin-leadership.js';
+import { RecipientNamesSection } from './admin-recipient-names.js';
 import { SweepSection } from './admin-sweep.js';
 import { QomonSettingsSection } from './admin-qomon.js';
 import { ReceiptSettingsSection } from './admin-receipts.js';
@@ -87,6 +88,13 @@ export const ADMIN_SECTIONS = [
     component: () => <LeadershipContestantsSection />,
     devOnly: false,
     allowed: settings,
+  },
+  {
+    slug: 'recipient-names',
+    label: 'Recipient names',
+    component: () => <RecipientNamesSection />,
+    devOnly: false,
+    allowed: (can) => can.manageRecipientNames,
   },
   { slug: 'users', label: 'Users', component: () => <UsersSection />, devOnly: false, allowed: userAdmin },
   { slug: 'roles', label: 'Roles', component: () => <RolesSection />, devOnly: false, allowed: userAdmin },

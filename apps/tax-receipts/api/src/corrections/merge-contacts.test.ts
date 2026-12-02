@@ -37,7 +37,6 @@ describe('correction action 10: merge duplicate contacts', () => {
   const common = () => ({
     actorUserId: baseline.cfoUserId,
     reason: 'same person, Valerie T. and Val T.',
-    politicalEntityLabel: 'Green Party of Ontario',
   });
 
   const seedContact = (name: string) =>
@@ -63,7 +62,6 @@ describe('correction action 10: merge duplicate contacts', () => {
             contributionId: c.id,
             actorUserId: baseline.cfoUserId,
             reason: 'issue',
-            politicalEntityLabel: 'Green Party of Ontario',
           })
         ).id
       : null;

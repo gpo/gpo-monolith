@@ -5,6 +5,7 @@ import { withChangeLog } from '../changelog/write.js';
 import { ContributionNotFoundError } from '../contributions/metadata-edit.js';
 import type { PrismaClient, Receipt, ReceiptDelivery } from '../generated/prisma/index.js';
 import { AllocationOverageError, MissingAddressError, ReceiptIssuanceValidationError } from './issue.js';
+import { resolveRecipientName } from './recipient.js';
 
 /**
  * Foreign / EO-stock / manual receipt numbers (ticket 3.8): a receipt
@@ -143,6 +144,9 @@ export async function recordForeignReceipt(
   }
   const address = rawAddress!;
   const addressLine1 = [address.housenumber, address.street].filter(Boolean).join(' ');
+  // a slip from EO's stock names its recipient too; Cedar records the one the
+  // contribution was made to (#185)
+  const recipientName = await resolveRecipientName(prisma, contribution);
 
   const created: Receipt = await withChangeLog(
     prisma,
@@ -172,6 +176,7 @@ export async function recordForeignReceipt(
           issueDate: input.issueDate ?? new Date(),
           contactId: contribution.contact.id,
           contactNameSnapshot: contribution.contact.name,
+          recipientName,
           addressSnapshotId: snapshot.id,
           delivery: input.delivery ?? 'MAIL',
         },
@@ -182,7 +187,13 @@ export async function recordForeignReceipt(
       await ctx.log({
         subjectType: 'Receipt',
         subjectId: receipt.id,
-        after: { receiptNumber: input.receiptNumber, numberSource: 'FOREIGN', amountCents, contributionId: contribution.id },
+        after: {
+          receiptNumber: input.receiptNumber,
+          numberSource: 'FOREIGN',
+          amountCents,
+          recipientName,
+          contributionId: contribution.id,
+        },
       });
       await ctx.log({ subjectType: 'ReceiptAllocation', subjectId: allocation.id, after: allocation });
       return receipt;

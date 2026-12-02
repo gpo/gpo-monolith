@@ -2,7 +2,7 @@ import { isLiveReceiptStatus } from '@gpo/tax-receipts-core';
 import type { ArtifactStoreDeps } from '../artifacts/store.js';
 import { storeArtifact } from '../artifacts/store.js';
 import { withChangeLog } from '../changelog/write.js';
-import { receiptEntityLabel } from '../leadership/contestants.js';
+import { resolveRecipientName } from '../receipts/recipient.js';
 import type { ReceiptReprint, ReceiptReprintKind, ReceiptStatus } from '../generated/prisma/index.js';
 import { ReceiptNotFoundError, TerminalReceiptError } from '../receipts/errors.js';
 import { receiptPrintedFields } from '../receipts/combined.js';
@@ -56,8 +56,6 @@ export interface ReprintInput {
   kind: ReceiptReprintKind;
   /** required for CORRECTED, refused for LOST_COPY */
   correctedName?: string;
-  /** the EO-facing "received by" wording, caller-supplied like every issuance path */
-  politicalEntityLabel: string;
 }
 
 export interface ReprintResult {
@@ -156,7 +154,9 @@ export async function reprintReceipt(deps: ArtifactStoreDeps, input: ReprintInpu
     acceptedThrough: printed.acceptedThrough,
     eligibleAmountCents: receipt.allocations.reduce((sum, a) => sum + a.amountCents, 0),
     isGoodsServices: printed.goodsServices,
-    politicalEntityLabel: await receiptEntityLabel(prisma, primary, input.politicalEntityLabel),
+    // the recipient the receipt recorded; a receipt issued before recipients
+    // were recorded resolves it from its contribution (#185)
+    recipientName: receipt.recipientName ?? (await resolveRecipientName(prisma, primary)),
     eoContributorId: receipt.contact.contributorId,
     contributorName,
     addressLine1: snapshot.line1,

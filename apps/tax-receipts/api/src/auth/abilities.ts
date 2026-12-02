@@ -50,7 +50,8 @@ export type AppSubject =
   | 'User'
   | 'IssuanceKillSwitch'
   | 'Riding'
-  | 'StripeRecord';
+  | 'StripeRecord'
+  | 'RecipientName';
 
 export type AppAbility = MongoAbility<[AppAction, AppSubject]>;
 

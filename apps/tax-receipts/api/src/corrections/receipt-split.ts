@@ -11,7 +11,6 @@ import {
   attachIssuedPdfs,
   cancelReceiptsInTx,
   issuePlannedInTx,
-  labelResolver,
   openReturnNotesForNewReceipts,
   receiptCascadeEffects,
   remainingWithoutReceipt,
@@ -46,8 +45,6 @@ export interface SplitReceiptInput {
   /** the contributions each new receipt carries; together they must be
    *  exactly the contributions on the receipt, each in one group */
   groups: { contributionIds: string[] }[];
-  politicalEntityLabel?: string;
-  entityLabels?: Record<string, string>;
   delivery?: ReceiptDelivery;
 }
 
@@ -83,7 +80,11 @@ async function prepareSplit(prisma: PrismaClient, input: SplitReceiptInput) {
     const contributions = group.contributionIds.map((id) => onReceipt.get(id)!);
     const first = contributions[0]!;
     const homogeneous = contributions.every(
-      (c) => c.entityKind === first.entityKind && c.ridingNumber === first.ridingNumber && c.periodId === first.periodId,
+      (c) =>
+        c.entityKind === first.entityKind &&
+        c.ridingNumber === first.ridingNumber &&
+        c.periodId === first.periodId &&
+        c.leadershipContestantId === first.leadershipContestantId,
     );
     if (!homogeneous) {
       throw new CorrectionValidationError('a receipt covers one entity, riding, and period; split those into separate groups');
@@ -97,6 +98,8 @@ async function prepareSplit(prisma: PrismaClient, input: SplitReceiptInput) {
       entityKind: first.entityKind,
       ridingNumber: first.ridingNumber,
       periodId: first.periodId ?? receipt.periodId,
+      leadershipContestantId: first.entityKind === 'LEADERSHIP' ? first.leadershipContestantId : null,
+      recipientName: null,
       totalAmountCents: lines.reduce((sum, l) => sum + l.amountCents, 0),
       lines,
       replacesReceiptId: receipt.id,
@@ -128,7 +131,6 @@ async function prepareSplit(prisma: PrismaClient, input: SplitReceiptInput) {
     issueReceipts: issue,
     owedToEo: effects.owedToEo,
     dirtyReports: effects.dirtyReports,
-    labelsNeeded: effects.labelsNeeded,
     followUps: [],
     blockers: [...new Set(blockers)],
   };
@@ -144,8 +146,6 @@ export async function splitReceipt(deps: ArtifactStoreDeps, input: SplitReceiptI
   const { plan, receipt, contacts, contributions } = await prepareSplit(prisma, input);
   if (plan.blockers.length > 0) throw new CorrectionBlockedError(plan.blockers);
 
-  const labelFor = labelResolver(input);
-  for (const r of plan.issueReceipts) labelFor(r.entityKind, r.ridingNumber);
   const noticeArtifactIds = await renderCancellationNotices(deps, [receipt]);
 
   const correlationId = randomUUID();
@@ -183,7 +183,6 @@ export async function splitReceipt(deps: ArtifactStoreDeps, input: SplitReceiptI
     actorUserId: input.actorUserId,
     reason: input.reason,
     correlationId,
-    labelFor,
     contributionFor: async (ref): Promise<Contribution> => contributions.get(ref)!,
   });
 

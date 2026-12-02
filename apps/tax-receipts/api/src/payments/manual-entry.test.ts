@@ -58,8 +58,10 @@ describe('manual entry (D12): a payment and contribution with no Qomon transacti
 
   it('logs the payment, contribution, and metadata in one cascade carrying the actor and reason', async () => {
     await enterManualPayment(prisma, base());
-    // the fixture contact's own entry is not part of this cascade
-    const entries = await prisma.changeLogEntry.findMany({ where: { subjectType: { not: 'Contact' } } });
+    // the fixture contact's and the baseline's association names' entries are not part of this cascade
+    const entries = await prisma.changeLogEntry.findMany({
+      where: { subjectType: { notIn: ['Contact', 'AssociationName'] } },
+    });
     expect(entries.map((e) => e.subjectType).sort()).toEqual(['Contribution', 'Payment']);
     expect(new Set(entries.map((e) => e.correlationId)).size).toBe(1);
     expect(entries.every((e) => e.actorUserId === baseline.cfoUserId && e.reason === base().reason)).toBe(true);

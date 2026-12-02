@@ -8,7 +8,7 @@ import { storeArtifact } from '../artifacts/store.js';
 import { assertIssuanceEnabled } from '../auth/kill-switch.js';
 import { addressFrom } from '../contacts/address.js';
 import { withChangeLog } from '../changelog/write.js';
-import { receiptEntityLabel } from '../leadership/contestants.js';
+import { resolveRecipientName } from './recipient.js';
 import { ContributionNotFoundError } from '../contributions/metadata-edit.js';
 import type { Contact, Contribution, PrismaClient, Receipt, ReceiptDelivery } from '../generated/prisma/index.js';
 import { renderReceiptPdf } from './pdf.js';
@@ -102,11 +102,6 @@ export interface IssueReceiptInput {
   /** defaults to the contribution's full remaining eligible amount. */
   amountCents?: number;
   delivery?: ReceiptDelivery;
-  /** the EO-facing "received by" display name for this contribution's
-   *  entity (e.g. the party, or a specific CA/campaign). Not derived here:
-   *  the exact wording EO expects is a compliance.md question, not one to
-   *  guess at on a legal receipt. */
-  politicalEntityLabel: string;
 }
 
 export interface IssuedReceipt {
@@ -182,7 +177,6 @@ export interface IssueCombinedReceiptInput {
   /** mandatory (invariant 5). */
   reason: string;
   delivery?: ReceiptDelivery;
-  politicalEntityLabel: string;
 }
 
 /** One new receipt for several contributions (EO evaluation rows 43, 46). */
@@ -229,7 +223,7 @@ export async function issueCombinedReceipt(
 async function issueForLines(
   deps: IssueReceiptDeps,
   lines: { contribution: ContributionForIssuance; amountCents: number }[],
-  input: { actorUserId: string; reason: string; delivery?: ReceiptDelivery; politicalEntityLabel: string },
+  input: { actorUserId: string; reason: string; delivery?: ReceiptDelivery },
 ): Promise<IssuedReceipt> {
   const { prisma } = deps;
   const contributions = lines.map((l) => l.contribution);
@@ -252,6 +246,9 @@ async function issueForLines(
   const addressLine1 = [address.housenumber, address.street].filter(Boolean).join(' ');
   const province = address.state ?? 'ON';
   const country = address.country ?? 'CA';
+  // From the contribution, before any write: a missing legal name refuses
+  // the receipt and says which one (#185).
+  const recipientName = await resolveRecipientName(prisma, primary);
 
   // One correlation id ties the DB-write transaction and the follow-up
   // pdfArtifactId update into a single audit-trail cascade.
@@ -299,6 +296,7 @@ async function issueForLines(
           issueDate: new Date(),
           contactId: contact.id,
           contactNameSnapshot: contact.name,
+          recipientName,
           addressSnapshotId: snapshot.id,
           delivery: input.delivery ?? 'MAIL',
         },
@@ -308,8 +306,8 @@ async function issueForLines(
         subjectId: receipt.id,
         after:
           lines.length === 1
-            ? { receiptNumber, amountCents, contributionId: primary.id }
-            : { receiptNumber, amountCents, contributionIds: contributions.map((c) => c.id) },
+            ? { receiptNumber, amountCents, recipientName, contributionId: primary.id }
+            : { receiptNumber, amountCents, recipientName, contributionIds: contributions.map((c) => c.id) },
       });
       for (const line of lines) {
         const allocation = await ctx.tx.receiptAllocation.create({
@@ -332,7 +330,7 @@ async function issueForLines(
     acceptedThrough: printed.acceptedThrough,
     eligibleAmountCents: amountCents,
     isGoodsServices: printed.goodsServices,
-    politicalEntityLabel: await receiptEntityLabel(prisma, primary, input.politicalEntityLabel),
+    recipientName,
     eoContributorId: contact.contributorId,
     contributorName: contact.name,
     addressLine1,

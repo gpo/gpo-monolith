@@ -16,6 +16,7 @@ import {
 } from '../leadership/contestants.js';
 import type { SessionUser } from '../plugins/auth.js';
 import { getQomonSettings, QomonKeyRequiredError, setQomonSettings } from '../qomon/settings.js';
+import { listRecipientNames, setAssociationName, setCampaignName } from '../receipts/recipient.js';
 import { getReceiptSettings, setReceiptLayout } from '../receipts/settings.js';
 import { runValidationForAllContributions } from '../validation/run.js';
 
@@ -466,6 +467,74 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       });
       if (!updated) return reply.code(404).send({ error: 'no such leadership contestant' });
       return reply.send(updated);
+    },
+  });
+
+  // ---- Recipient names (#185) -------------------------------------------
+  // The legal names receipts print for the party's constituency associations
+  // and its candidates' campaigns. Read by any signed-in user (screens show
+  // what a receipt will print); written by the party CFO
+  // (`recipientNames.manage`), change-logged.
+
+  function requireRecipientNames(user: SessionUser | undefined, ability: AppAbility) {
+    if (!user) return { ok: false as const, code: 401, error: 'authentication required' };
+    if (!ability.can('administer', 'RecipientName')) {
+      return { ok: false as const, code: 403, error: 'you do not have permission to manage recipient names' };
+    }
+    return { ok: true as const, user };
+  }
+
+  r.get('/admin/recipient-names', async (request, reply) => {
+    if (!request.user) return reply.code(401).send({ error: 'authentication required' });
+    return reply.send(await listRecipientNames(app.prisma));
+  });
+
+  const RecipientNameBody = z.object({
+    name: z.string().trim().min(1).max(200),
+    reason: z.string().trim().min(3),
+  });
+
+  r.route({
+    method: 'PUT',
+    url: '/admin/recipient-names/associations/:ridingNumber',
+    schema: {
+      params: z.object({ ridingNumber: z.coerce.number().int().min(1).max(124) }),
+      body: RecipientNameBody,
+    },
+    handler: async (request, reply) => {
+      const auth = requireRecipientNames(request.user as SessionUser | undefined, request.ability);
+      if (!auth.ok) return reply.code(auth.code).send({ error: auth.error });
+      const saved = await setAssociationName(app.prisma, {
+        ridingNumber: request.params.ridingNumber,
+        name: request.body.name,
+        actorUserId: auth.user.id,
+        reason: request.body.reason,
+      });
+      return reply.send(saved);
+    },
+  });
+
+  r.route({
+    method: 'PUT',
+    url: '/admin/recipient-names/campaigns/:periodId/:ridingNumber',
+    schema: {
+      params: z.object({
+        periodId: z.coerce.number().int(),
+        ridingNumber: z.coerce.number().int().min(1).max(124),
+      }),
+      body: RecipientNameBody,
+    },
+    handler: async (request, reply) => {
+      const auth = requireRecipientNames(request.user as SessionUser | undefined, request.ability);
+      if (!auth.ok) return reply.code(auth.code).send({ error: auth.error });
+      const saved = await setCampaignName(app.prisma, {
+        periodId: request.params.periodId,
+        ridingNumber: request.params.ridingNumber,
+        name: request.body.name,
+        actorUserId: auth.user.id,
+        reason: request.body.reason,
+      });
+      return reply.send(saved);
     },
   });
 
