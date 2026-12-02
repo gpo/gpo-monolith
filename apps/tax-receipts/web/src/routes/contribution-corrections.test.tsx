@@ -66,7 +66,7 @@ const DETAIL = {
     {
       id: 'a1',
       amountCents: 10_000,
-      receipt: { id: 'r1', receiptNumber: 'GPO-00402510', status: 'ISSUED', lost: false, issueDate: '2026-03-02T00:00:00.000Z', cancellationNotice: null },
+      receipt: { id: 'r1', receiptNumber: 'GPO-00402510', status: 'ISSUED', issueDate: '2026-03-02T00:00:00.000Z', cancellationNotice: null },
     },
   ],
   rtdInclusions: [],
@@ -133,7 +133,7 @@ beforeEach(() => {
         detailStatus = 'SUPERSEDED'; // the server retires the row on commit
         return jsonResponse(RESULT, 201);
       }
-      if (u.endsWith('/receipts/r1/reprint')) return jsonResponse({ reprintId: 'rp1', kind: 'LOST_COPY', lost: true }, 201);
+      if (u.endsWith('/receipts/r1/reprint')) return jsonResponse({ reprintId: 'rp1', kind: 'LOST_COPY', status: 'LOST' }, 201);
       if (u.endsWith('/payments/p1') && init?.method === 'PATCH') return jsonResponse({ id: 'p1' });
       if (u.endsWith('/contributions/c1/receipts')) return jsonResponse({ id: 'r9', receiptNumber: 'GPO-9' }, 201);
       if (u.includes('/contributions/c1')) return jsonResponse({ ...detail, status: detailStatus });
@@ -273,7 +273,7 @@ test('reprints a receipt as a lost copy from the receipt menu', async () => {
 test('a lost receipt reads LOST in Allocations & receipts (EO row 59)', async () => {
   detail = {
     ...DETAIL,
-    allocations: DETAIL.allocations.map((a) => ({ ...a, receipt: { ...a.receipt, lost: true } })),
+    allocations: DETAIL.allocations.map((a) => ({ ...a, receipt: { ...a.receipt, status: 'LOST' } })),
   };
   renderDetail();
   const row = (await screen.findByText('GPO-00402510')).closest('tr')!;

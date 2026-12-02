@@ -701,7 +701,7 @@ const CASES = [
     { d: 'Fixture: open [[Lost Lena]]\'s contribution.', s: ['Receipt LOST, with its original number. A lost receipt stays valid.'] },
     { d: 'Live: [[Contributors]], open {{Lost Liam}}, open his contribution. [[Correct receipt GPO-...]], [[Reprint as a lost-receipt copy]].', s: ['Explains it reprints unaltered, stamped COPY on every portion; the receipt keeps its number and stays valid. Confirm is disabled until a reason is typed.'] },
     { d: 'Reason {{Donor lost the original}}, [[Confirm]].', s: ['"Copy generated; the receipt is now LOST." The receipt row reads LOST, same number.', 'Lost Liam\'s contributor page lists the receipt as LOST; the Contributions list shows "lost".'] },
-    { opt: true, d: '[[Change log]] for the receipt id.', s: ['Before {"lost":false}, After {"lost":true}.'] },
+    { opt: true, d: '[[Change log]] for the receipt id.', s: ['Before {"status":"ISSUED"}, After {"status":"LOST"}.'] },
   ],
 },
 { id: 'r60', sec: 'issue', rows: [60], title: 'The lost copy is stamped COPY', mins: '3 min', who: ['cfo'],

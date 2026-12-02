@@ -9,7 +9,7 @@ import { z } from 'zod';
  * backstop. Property-based tests (test-plan U2) exercise them directly.
  *
  * Invariant 1: for any contribution, the sum of its allocation amounts over
- *   ISSUED receipts is at most its eligible amount (total minus non-deductible).
+ *   live (ISSUED or LOST) receipts is at most its eligible amount (total minus non-deductible).
  * Invariant 2: a receipt's total is derived from its allocations; a stored
  *   total is forbidden (enforced by the schema having no such column).
  */
@@ -46,7 +46,7 @@ export function checkAllocationSum(
   );
   const issued = allocations
     .filter(
-      (a) => a.contributionId === contribution.id && a.receiptStatus === 'ISSUED',
+      (a) => a.contributionId === contribution.id && isLiveReceiptStatus(a.receiptStatus),
     )
     .reduce((sum, a) => sum + a.amountCents, 0);
   if (issued <= eligible) return null;
@@ -80,8 +80,8 @@ export function receiptTotalCents(
   return allocations.reduce((sum, a) => sum + a.amountCents, 0);
 }
 
-/** How much of a contribution's eligible amount is still unallocated by ISSUED
- *  receipts (what a new receipt may take). Never negative. */
+/** How much of a contribution's eligible amount is still unallocated by live
+ *  (ISSUED or LOST) receipts (what a new receipt may take). Never negative. */
 export function remainingEligibleCents(
   contribution: ContributionAmounts,
   allocations: readonly AllocationRow[],
@@ -92,10 +92,19 @@ export function remainingEligibleCents(
   );
   const issued = allocations
     .filter(
-      (a) => a.contributionId === contribution.id && a.receiptStatus === 'ISSUED',
+      (a) => a.contributionId === contribution.id && isLiveReceiptStatus(a.receiptStatus),
     )
     .reduce((sum, a) => sum + a.amountCents, 0);
   return Math.max(0, eligible - issued);
+}
+
+/** The statuses of a receipt that is still valid: issued, or issued and then
+ *  reported lost by the contributor (EO status L). A lost receipt is still a
+ *  receipt, so every check of "is this receipt live" must accept both. */
+export const LIVE_RECEIPT_STATUSES = ['ISSUED', 'LOST'] as const satisfies readonly Status[];
+
+export function isLiveReceiptStatus(status: string): boolean {
+  return status === 'ISSUED' || status === 'LOST';
 }
 
 export function isTerminalReceiptStatus(status: Status): boolean {

@@ -1,3 +1,4 @@
+import { isLiveReceiptStatus } from '@gpo/tax-receipts-core';
 import { randomUUID } from 'node:crypto';
 import type { ArtifactStoreDeps } from '../artifacts/store.js';
 import { withChangeLog } from '../changelog/write.js';
@@ -57,7 +58,7 @@ async function prepareSplit(prisma: PrismaClient, input: SplitReceiptInput) {
   })) as unknown as ReceiptForCorrection | null;
   if (!found) throw new ReceiptNotFoundError(input.receiptId);
   const receipt = found;
-  if (receipt.status !== 'ISSUED') throw new TerminalReceiptError(receipt.id, receipt.status);
+  if (!isLiveReceiptStatus(receipt.status)) throw new TerminalReceiptError(receipt.id, receipt.status);
   if (input.groups.length < 2) throw new CorrectionValidationError('a split needs at least two groups');
 
   const onReceipt = new Map(receipt.allocations.map((a) => [a.contributionId, a.contribution]));

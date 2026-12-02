@@ -52,11 +52,11 @@ describe('receiptStatusLetter', () => {
   it('files VOID as C too (compliance.md: no separate void letter)', () => {
     expect(receiptStatusLetter('VOID')).toBe('C');
   });
-  it('files an ISSUED receipt flagged lost as L (EO spec column D, O41)', () => {
-    expect(receiptStatusLetter('ISSUED', true)).toBe('L');
+  it('files a LOST receipt as L (EO spec column D, O41)', () => {
+    expect(receiptStatusLetter('LOST')).toBe('L');
   });
   it('files a lost receipt that was later cancelled as C', () => {
-    expect(receiptStatusLetter('CANCELLED', true)).toBe('C');
+    expect(receiptStatusLetter('CANCELLED')).toBe('C');
   });
 });
 

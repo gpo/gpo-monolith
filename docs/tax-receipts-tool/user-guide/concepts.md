@@ -100,8 +100,10 @@ limitations](limitations.md)).
 (`GPO-` followed by digits), an issue date, the donor's name and address as
 they were at issuance, and a PDF in three copies (office, donor, and
 political entity). A receipt is *issued*, *lost*, *cancelled*, or *void*.
-A *lost* receipt is one the donor lost: it keeps its number and stays
-valid, and the ALL report files it as `L`. Once issued, a receipt's facts
+A *lost* receipt is one the donor lost: its status in the receipt record
+is LOST, it keeps its number and stays valid (it still counts toward
+contribution limits and reports, and can be reprinted), and the ALL report
+files it as `L`. Once issued, a receipt's facts
 never change; a correction cancels it and issues a replacement.
 
 **Allocation.** The link between a receipt and the contribution(s) it

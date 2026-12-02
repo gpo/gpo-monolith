@@ -5,6 +5,7 @@ import {
   formatReceiptNumber,
   remainingEligibleCents,
   type AllocationRow,
+  isLiveReceiptStatus,
 } from '@gpo/tax-receipts-core';
 import { storeArtifact, type ArtifactStoreDeps } from '../artifacts/store.js';
 import { getKillSwitch } from '../auth/kill-switch.js';
@@ -634,7 +635,7 @@ async function prepare(prisma: PrismaClient, input: CorrectionInput): Promise<Pr
   const changedIds = new Set(ids);
   const affectedReceiptIds = new Set<string>();
   for (const row of rows) {
-    for (const a of row.allocations) if (a.receipt.status === 'ISSUED') affectedReceiptIds.add(a.receiptId);
+    for (const a of row.allocations) if (isLiveReceiptStatus(a.receipt.status)) affectedReceiptIds.add(a.receiptId);
   }
   const receiptRows = (await prisma.receipt.findMany({
     where: { id: { in: [...affectedReceiptIds] } },

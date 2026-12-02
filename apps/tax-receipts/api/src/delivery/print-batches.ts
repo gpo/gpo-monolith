@@ -1,3 +1,4 @@
+import { isLiveReceiptStatus } from '@gpo/tax-receipts-core';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { PDFDocument } from 'pdf-lib';
@@ -198,7 +199,7 @@ export async function markPrintBatchMailed(
       const skipped: MarkPrintBatchMailedResult['skipped'] = [];
       const delivered: string[] = [];
       for (const { receipt } of batch.items) {
-        if (receipt.status !== 'ISSUED') {
+        if (!isLiveReceiptStatus(receipt.status)) {
           skipped.push({ receiptId: receipt.id, receiptNumber: receipt.receiptNumber, status: receipt.status });
           continue;
         }

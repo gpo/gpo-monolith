@@ -1,4 +1,7 @@
-import { contributionYear } from '@gpo/tax-receipts-core';
+import {
+  contributionYear,
+  isLiveReceiptStatus,
+} from '@gpo/tax-receipts-core';
 import { withChangeLog, type ChangeLogContext } from '../changelog/write.js';
 import { Prisma, type EmailMessage, type EmailStatus, type PrismaClient } from '../generated/prisma/index.js';
 import type { EmailDeliveryEvent } from './email-provider.js';
@@ -47,7 +50,7 @@ export async function markEmailUndeliverable(
     where: { id: message.receiptId },
     include: { period: true },
   });
-  if (!receipt || receipt.status !== 'ISSUED') return null;
+  if (!receipt || !isLiveReceiptStatus(receipt.status)) return null;
 
   const reason = `email to ${message.toAddress} undeliverable: ${input.detail}`;
 

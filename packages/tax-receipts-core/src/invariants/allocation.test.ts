@@ -40,6 +40,15 @@ describe('checkAllocationSum (invariant 1 / G1)', () => {
     expect(checkAllocationSum(contribution, allocations)).toBeNull();
   });
 
+  it('counts a lost receipt as issued (EO status L is still a valid receipt)', () => {
+    const allocations = [
+      alloc({ amountCents: 5_000, receiptId: 'r1', receiptStatus: 'LOST' }),
+      alloc({ amountCents: 3_000, receiptId: 'r2', receiptStatus: 'ISSUED' }),
+    ];
+    expect(checkAllocationSum(contribution, allocations)?.overageCents).toBe(500);
+    expect(remainingEligibleCents(contribution, [alloc({ amountCents: 5_000, receiptStatus: 'LOST' })])).toBe(2_500);
+  });
+
   it('ignores allocations for other contributions', () => {
     const allocations = [alloc({ contributionId: 'other', amountCents: 9_999 })];
     expect(checkAllocationSum(contribution, allocations)).toBeNull();

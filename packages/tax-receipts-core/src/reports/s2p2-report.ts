@@ -1,5 +1,6 @@
 import { centsToPlainDecimal } from '../money.js';
 import type { EntityKind, ReceiptStatus } from '../enums.js';
+import { isLiveReceiptStatus } from '../invariants/allocation.js';
 import { ALL_REPORT_PARTY_ID, politicalEntityTypeLetter } from './all-report.js';
 import { formatReportCsv } from './csv.js';
 
@@ -134,7 +135,7 @@ export function buildS2p2Rows(
   const groups = new Map<string, Group>();
 
   for (const source of sources) {
-    if (source.status !== 'ISSUED') continue; // REP7
+    if (!isLiveReceiptStatus(source.status)) continue; // REP7: a lost receipt still counts
     const key = `${source.contactId}:${source.entityKind}:${source.ridingNumber ?? 'party'}:${source.leadershipContestant?.id ?? ''}`;
     const existing = groups.get(key);
     if (existing) {

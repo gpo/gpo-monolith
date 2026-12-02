@@ -25,10 +25,10 @@ import { CorrectionPanel } from '../components/correction-panel.js';
 import { EditContributionModal, receivedByOptions } from '../components/edit-contribution-modal.js';
 import { EditPaymentModal } from '../components/edit-payment-modal.js';
 import { AGENCY_HELP, describeRecipient, leadershipLabelNote } from '../entity-kind.js';
+import { isLiveReceipt } from '../receipt-status.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { paymentMethodLabel, paymentReferenceLabel } from '../components/payment-reference.js';
 import { CancellationNoticeActions, ReceiptActions } from '../components/receipt-actions.js';
-import { receiptStatusLabel } from '../receipt-status.js';
 
 /**
  * Contribution detail (ticket 1.5, screens.md 3). The Payment and
@@ -53,7 +53,7 @@ function remainingEligibleCents(detail: ContributionDetail): number {
   if (!detail.metadata) return 0;
   const eligible = detail.amountCents - detail.metadata.nonDeductibleCents;
   const issued = detail.allocations
-    .filter((a) => a.receipt.status === 'ISSUED')
+    .filter((a) => isLiveReceipt(a.receipt.status))
     .reduce((sum, a) => sum + a.amountCents, 0);
   return Math.max(0, eligible - issued);
 }
@@ -197,7 +197,7 @@ export function ContributionDetailPage({ id }: { id: string }) {
   const can = me.data?.can;
   const active = detail.status === 'ACTIVE';
   const fromQomon = detail.qomon !== null || detail.payment.source === 'QOMON_IMPORT';
-  const receipted = detail.allocations.some((a) => a.receipt.status === 'ISSUED');
+  const receipted = detail.allocations.some((a) => isLiveReceipt(a.receipt.status));
   const referenceLabel = paymentReferenceLabel(detail.payment.method);
   const metadata = detail.metadata;
   const periodName = (periodId: number) =>
@@ -478,7 +478,7 @@ export function ContributionDetailPage({ id }: { id: string }) {
                 {detail.allocations.map((a) => (
                   <Table.Tr key={a.id}>
                     <Table.Td>{a.receipt.receiptNumber}</Table.Td>
-                    <Table.Td>{receiptStatusLabel(a.receipt)}</Table.Td>
+                    <Table.Td>{a.receipt.status}</Table.Td>
                     <Table.Td>{money(a.amountCents)}</Table.Td>
                     <Table.Td>{dateOnly(a.receipt.issueDate)}</Table.Td>
                     <Table.Td>

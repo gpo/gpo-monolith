@@ -9,7 +9,6 @@ import { issueReceipt } from '../receipts/issue.js';
 import { createTestContribution, resetDb, seedBaseline, testPrisma, fixtureContact } from '../test/db.js';
 import { getContributionDetail } from '../contributions/detail.js';
 import { listContributions } from '../contributions/list.js';
-import { receiptDisplayStatus } from '../receipts/display-status.js';
 import { cancelReceipt } from './cancel.js';
 import { MaterialChangeError, ReprintNotAllowedError, isSpellingFix, reprintReceipt } from './reprint.js';
 
@@ -76,12 +75,12 @@ describe('reprint without cancelling: lost copy and spelling fix (corrections ac
     return pdfText(await readFile(path.join(storageDir, artifact.uri)));
   }
 
-  it('reprints a lost receipt unaltered, stamped COPY, and flags the original lost', async () => {
+  it('reprints a lost receipt unaltered, stamped COPY, and moves the original to LOST', async () => {
     const before = await prisma.receipt.findUniqueOrThrow({ where: { id: receiptId } });
 
     const result = await reprintReceipt({ prisma, storageDir }, { ...base(), kind: 'LOST_COPY' });
 
-    expect(result.lost).toBe(true);
+    expect(result.status).toBe('LOST');
     const text = await artifactText(result.artifactId);
     expect(text.split('COPY').length - 1).toBe(3);
     expect(text).toContain(before.receiptNumber);
@@ -89,8 +88,7 @@ describe('reprint without cancelling: lost copy and spelling fix (corrections ac
     expect(text).not.toContain('cancels and replaces');
 
     const after = await prisma.receipt.findUniqueOrThrow({ where: { id: receiptId } });
-    expect(after.lost).toBe(true);
-    expect(after.status).toBe('ISSUED');
+    expect(after.status).toBe('LOST');
     expect(after.pdfArtifactId).toBe(before.pdfArtifactId); // the original PDF is untouched (invariant 7)
     expect(after.contactNameSnapshot).toBe(before.contactNameSnapshot);
 
@@ -99,19 +97,19 @@ describe('reprint without cancelling: lost copy and spelling fix (corrections ac
     expect(rows[0]).toMatchObject({ kind: 'LOST_COPY', correctedName: null, reason: 'donor request' });
   });
 
-  it('a lost receipt reads LOST on the contribution and the contributions list, and stays ISSUED underneath', async () => {
+  it("a lost receipt's record reads LOST, on the contribution and the contributions list", async () => {
     const allocation = await prisma.receiptAllocation.findFirstOrThrow({ where: { receiptId } });
     const listRow = async () =>
       (await listContributions(prisma, { filters: {}, ridingScope: null })).data.find(
         (r) => r.id === allocation.contributionId,
       );
-    expect((await getContributionDetail(prisma, allocation.contributionId, null))?.allocations[0]?.receipt.lost).toBe(false);
+    expect((await getContributionDetail(prisma, allocation.contributionId, null))?.allocations[0]?.receipt.status).toBe('ISSUED');
     expect((await listRow())?.hasLostReceipt).toBe(false);
 
     await reprintReceipt({ prisma, storageDir }, { ...base(), kind: 'LOST_COPY' });
 
     const receipt = (await getContributionDetail(prisma, allocation.contributionId, null))?.allocations[0]?.receipt;
-    expect(receipt).toMatchObject({ status: 'ISSUED', lost: true });
+    expect(receipt).toMatchObject({ status: 'LOST' });
     expect(await listRow()).toMatchObject({ hasReceipt: true, hasLostReceipt: true });
   });
 
@@ -124,14 +122,13 @@ describe('reprint without cancelling: lost copy and spelling fix (corrections ac
   it('regenerates the receipt with a corrected spelling, without stamping COPY or cancelling', async () => {
     const result = await reprintReceipt({ prisma, storageDir }, { ...base(), kind: 'CORRECTED', correctedName: 'Dana Doner' });
 
-    expect(result.lost).toBe(false);
+    expect(result.status).toBe('ISSUED');
     const text = await artifactText(result.artifactId);
     expect(text).toContain('DANA DONER');
     expect(text).not.toContain('COPY');
 
     const after = await prisma.receipt.findUniqueOrThrow({ where: { id: receiptId } });
     expect(after.status).toBe('ISSUED');
-    expect(after.lost).toBe(false);
     expect(after.contactNameSnapshot).toBe('Dana Donor');
     const row = await prisma.receiptReprint.findFirstOrThrow({ where: { receiptId } });
     expect(row.correctedName).toBe('Dana Doner');
@@ -184,14 +181,6 @@ describe('reprint without cancelling: lost copy and spelling fix (corrections ac
   });
 });
 
-describe('receiptDisplayStatus', () => {
-  it('shows an issued lost receipt as LOST, and anything else as its status', () => {
-    expect(receiptDisplayStatus({ status: 'ISSUED', lost: false })).toBe('ISSUED');
-    expect(receiptDisplayStatus({ status: 'ISSUED', lost: true })).toBe('LOST');
-    expect(receiptDisplayStatus({ status: 'CANCELLED', lost: true })).toBe('CANCELLED');
-    expect(receiptDisplayStatus({ status: 'VOID', lost: false })).toBe('VOID');
-  });
-});
 
 describe('isSpellingFix', () => {
   it.each([
