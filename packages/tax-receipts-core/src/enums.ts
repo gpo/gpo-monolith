@@ -40,9 +40,10 @@ export type ReceiptStatus = z.infer<typeof ReceiptStatus>;
 export const ReceiptDelivery = z.enum(['EMAIL', 'MAIL']);
 export type ReceiptDelivery = z.infer<typeof ReceiptDelivery>;
 
-/** How a receipt number was obtained. FOREIGN rows are excluded from the
- *  sequence invariants (data-model §2, ticket 3.8). */
-export const ReceiptNumberSource = z.enum(['SEQUENCE', 'FOREIGN']);
+/** How a receipt number was obtained. FOREIGN rows (ticket 3.8) and LEGACY
+ *  rows (CiviCRM receipts, #191) are excluded from the sequence invariants
+ *  (data-model §2). */
+export const ReceiptNumberSource = z.enum(['SEQUENCE', 'FOREIGN', 'LEGACY']);
 export type ReceiptNumberSource = z.infer<typeof ReceiptNumberSource>;
 
 export const PeriodKind = z.enum(['ANNUAL', 'GENERAL_ELECTION', 'BY_ELECTION']);
