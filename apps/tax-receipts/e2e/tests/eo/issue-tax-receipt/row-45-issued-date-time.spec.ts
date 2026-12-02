@@ -28,10 +28,10 @@ test.describe('Issue Tax Receipt: receipt records and audit', () => {
     //    (R1 to R3 ran above; the timestamps bracket the issuance itself, which is all that writes the entry.)
     await signIn(page, 'cfo');
     const t0 = Date.now();
-    const utcBefore = new Date(t0).toISOString().slice(0, 10);
+    const etBefore = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto' }).format(new Date(t0));
     const { receiptNumbers } = await issueSpace(page, periodId, { reason });
     const t1 = Date.now();
-    const utcAfter = new Date(t1).toISOString().slice(0, 10);
+    const etAfter = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto' }).format(new Date(t1));
     await expect(page.getByText('1 issued, 0 failed.')).toBeVisible();
     expect(receiptNumbers).toHaveLength(1);
     const receiptNumber = receiptNumbers[0]!;
@@ -42,12 +42,12 @@ test.describe('Issue Tax Receipt: receipt records and audit', () => {
 
     // 2. On the contribution page read the receipt row's issue date; as sysadmin open /admin/change-log
     //    filtered by Subject type Receipt and the receipt id.
-    // The PDF prints 'Issue Date: <today UTC>' (allow a run straddling midnight UTC).
+    // The PDF prints 'Issue Date: <today in Ontario>' (allow a run straddling midnight).
     const response = await page.request.get(href);
     expect(response.status()).toBe(200);
     const text = await pdfTextFromBuffer(await response.body());
     const printed = /Issue Date: (\d{4}-\d{2}-\d{2})/.exec(text)?.[1];
-    expect([utcBefore, utcAfter]).toContain(printed);
+    expect([etBefore, etAfter]).toContain(printed);
 
     // The row's issue date is today's date, locale formatted by the browser (accept a day either side
     // for the time zone and midnight).

@@ -16,7 +16,7 @@ Logins (all @gpo.test, password change-me-please-12345): sysadmin (creates perio
 
 `pdfText(download)` takes a Playwright `Download`. The "View PDF", "Cancelled copy", and "Notice of Cancellation" links open `/api/receipts/<receiptId>/pdf`, `/api/receipts/<receiptId>/cancelled-copy`, and `/api/receipts/<receiptId>/cancellation-notice` with target=_blank, and may open a viewer tab instead of downloading. The reliable way is to read the link's href, then `const res = await page.request.get(href)` (it carries the session cookie) and parse `await res.body()`. The generator should add a small helper in `tests/helpers.ts`, `pdfTextFromBuffer(buf)`, that does what `pdfText` does for a Buffer. Where a download event does fire, `pdfText(download)` is fine. Either way assertions are on the extracted text.
 
-PDF text facts (from api/src/receipts/pdf.ts): the receipt prints, per copy, "Issue Date: YYYY-MM-DD" (UTC date), "Received on: YYYY-MM-DD" (or "YYYY-MM-DD to YYYY-MM-DD" for a combined receipt), "Eligible Amount: $80.00", "Contribution Type: Monetary" or "Goods and Services", "Received By: <label>", "Receipt No: GPO-00######", "Received from:" then the donor name and address UPPER-CASED (postal code printed without its space, for example "K1A0B1"), plus template text "This is your Official Receipt for income tax purposes.", "Authorized Signature", and "Green Party of Ontario". A reissued receipt adds "This cancels and replaces receipt #GPO-...", a lost-receipt reprint adds "COPY", and the cancelled copy is watermarked "CANCELLED" on each of its three portions. Under the contributor-type layout "Contributor Type: Individual" is added. Dates in assertions are computed in UTC, for example `new Date().toISOString().slice(0, 10)`.
+PDF text facts (from api/src/receipts/pdf.ts): the receipt prints, per copy, "Issue Date: YYYY-MM-DD" (the Ontario calendar day, as the EO reports give it), "Received on: YYYY-MM-DD" (or "YYYY-MM-DD to YYYY-MM-DD" for a combined receipt), "Eligible Amount: $80.00", "Contribution Type: Monetary" or "Goods and Services", "Received By: <label>", "Receipt No: GPO-00######", "Received from:" then the donor name and address UPPER-CASED (postal code printed without its space, for example "K1A0B1"), plus template text "This is your Official Receipt for income tax purposes.", "Authorized Signature", and "Green Party of Ontario". A reissued receipt adds "This cancels and replaces receipt #GPO-...", a lost-receipt reprint adds "COPY", and the cancelled copy is watermarked "CANCELLED" on each of its three portions. Under the contributor-type layout "Contributor Type: Individual" is added. Today's date in assertions is the Ontario calendar day, `new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto' }).format(new Date())`.
 
 ## Shared setup recipe "R" (used by most scenarios)
 
@@ -156,7 +156,7 @@ Mutates for R as a whole: creates one period, one contributor, one to three paym
 
 **Steps:**
   1. Recipe R1 to R4 with one payment; record `before = new Date().toISOString().slice(0,10)` before generating and `after` the same way once generated. Fetch the PDF.
-    - expect: Text contains 'Issue Date: ' followed by a date equal to before or after (UTC; allows for crossing midnight).
+    - expect: Text contains 'Issue Date: ' followed by a date equal to before or after (the Ontario calendar day; allows for crossing midnight).
     - expect: The issue date is today, not the 2024 acceptance date, and the contribution page's receipt row shows today's date.
 
 #### 1.9. Row 52: Eligible amount, including a goods-and-services gift with a non-deductible portion
@@ -275,7 +275,7 @@ Mutates for R as a whole: creates one period, one contributor, one to three paym
   1. Record `t0 = Date.now()`, run Recipe R1 to R4 with one payment, record `t1 = Date.now()`.
     - expect: '1 issued, 0 failed.'
   2. On the contribution page read the receipt row's issue date; as sysadmin open /admin/change-log filtered by Subject type Receipt and the receipt id.
-    - expect: The row's issue date equals today's local date (locale formatted) and the PDF prints 'Issue Date: <today UTC>'.
+    - expect: The row's issue date equals today's local date (locale formatted) and the PDF prints 'Issue Date: <today in Ontario>'.
     - expect: The 'At' timestamp in the dialog of the issuance entry (the one with a 'receiptNumber' field; rendered with toLocaleString) parses to a time between t0 and t1 (allow a minute of slack).
 
 ### 3. Corrections: lost, cancel, reissue

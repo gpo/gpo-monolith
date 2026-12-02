@@ -74,6 +74,9 @@ pnpm --filter @gpo/tax-receipts-api db:seed:fixtures  # manual-test fixtures (Sp
 # the "With contributor type" receipt layout, and every seeded login's
 # password set to `gpo`. Local databases only, unless run with --allow-remote.
 pnpm --filter @gpo/tax-receipts-api db:seed:demo
+# EO sample files (#190): invented contributors with plausible dates, and
+# the sample receipts, cancellation notice, and reports, written to --out.
+pnpm --filter @gpo/tax-receipts-api db:seed:samples -- --out ./eo-samples
 
 # `dev`/`db:seed` load apps/tax-receipts/api/.env themselves (tsx --env-file)
 # — but env vars already exported in your shell win over .env, so if you

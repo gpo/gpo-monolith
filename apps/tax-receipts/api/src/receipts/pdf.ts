@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { degrees, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from 'pdf-lib';
+import { etIsoDate } from '@gpo/tax-receipts-core';
 import type { ReceiptLayout } from '../generated/prisma/index.js';
 
 /**
@@ -71,8 +72,10 @@ export function loadTemplateBytes(): Promise<Buffer> {
   return templateBytesPromise;
 }
 
+/** The Eastern date, as the EO reports give it (`formatEoDate`): a
+ *  receipt issued in the evening reads that day, not the next UTC day. */
 function formatIsoDate(d: Date): string {
-  return d.toISOString().slice(0, 10);
+  return etIsoDate(d);
 }
 
 /** "2026-03-01", or "2026-03-01 to 2026-05-02" for a combined receipt whose
