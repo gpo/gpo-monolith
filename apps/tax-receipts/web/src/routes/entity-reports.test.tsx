@@ -64,18 +64,20 @@ const DIRTY_DETAIL = {
 const GENERATE_RESULT = { entityReportId: 'er2', artifactId: 'a2', rowCount: 1, csv: 'header\nrow' };
 
 let calls: Array<{ url: string; body?: string }> = [];
+let me: typeof ME = ME;
 let listResponse: unknown = EMPTY_LIST;
 let detailResponse: unknown = DIRTY_DETAIL;
 
 beforeEach(() => {
   calls = [];
+  me = ME;
   listResponse = EMPTY_LIST;
   detailResponse = DIRTY_DETAIL;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url: String(url), body: init?.body as string | undefined });
-      if (String(url).includes('/auth/me')) return jsonResponse(ME);
+      if (String(url).includes('/auth/me')) return jsonResponse(me);
       if (String(url).match(/\/entity-reports\/er1$/)) return jsonResponse(detailResponse);
       if (String(url).includes('/entity-reports') && init?.method === 'POST') {
         return jsonResponse(GENERATE_RESULT, 201);
@@ -90,8 +92,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderPage() {
-  const router = makeRouter(createMemoryHistory({ initialEntries: ['/spaces/67/PARTY/entity-reports'] }));
+function renderPage(path = '/spaces/67/PARTY/entity-reports') {
+  const router = makeRouter(createMemoryHistory({ initialEntries: [path] }));
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <MantineProvider>
@@ -126,7 +128,7 @@ test('flags a dirty report and shows the field-level diff on expand', async () =
   expect(screen.getByText('198176')).toBeInTheDocument();
 });
 
-test('generates a report with the entered label and reason', async () => {
+test('generates a report with the reason, naming each entity from the registry with nothing typed', async () => {
   renderPage();
   await screen.findByText('No reports generated yet for this space.');
 
@@ -136,7 +138,8 @@ test('generates a report with the entered label and reason', async () => {
   fireEvent.change(screen.getByPlaceholderText('e.g. period-end filing'), {
     target: { value: 'annual filing' },
   });
-  expect(generateButton).not.toBeDisabled(); // PARTY prefills a label already
+  expect(generateButton).not.toBeDisabled();
+  expect(screen.queryByLabelText(/Political entity label/)).not.toBeInTheDocument();
 
   fireEvent.click(generateButton);
 
@@ -148,7 +151,27 @@ test('generates a report with the entered label and reason', async () => {
     kind: 'ALL',
     entityKind: 'PARTY',
     ridingNumber: null,
-    politicalEntityLabel: 'GPO',
     reason: 'annual filing',
   });
+  expect(JSON.parse(call.body!)).not.toHaveProperty('politicalEntityLabel');
+});
+
+test('generates one report for every association, only for a user who sees every riding (#189)', async () => {
+  renderPage('/spaces/67/CA/entity-reports');
+  expect(await screen.findByText('Period 67 · Every constituency association (all ridings)')).toBeInTheDocument();
+  fireEvent.change(screen.getByPlaceholderText('e.g. period-end filing'), { target: { value: 'all associations' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+  await waitFor(() => expect(calls.some((c) => c.url.endsWith('/periods/67/entity-reports') && c.body)).toBe(true));
+  const call = calls.find((c) => c.url.endsWith('/periods/67/entity-reports') && c.body)!;
+  expect(JSON.parse(call.body!)).toEqual({ kind: 'ALL', entityKind: 'CA', ridingNumber: null, reason: 'all associations' });
+});
+
+test('a user limited to some ridings cannot generate a report covering every riding (#189)', async () => {
+  me = { ...ME, allRidings: false, ridingGrants: [84] };
+  renderPage('/spaces/67/CAMPAIGN/entity-reports');
+  expect(
+    await screen.findByText('Only a user who can see every riding may generate a report covering every riding.'),
+  ).toBeInTheDocument();
+  fireEvent.change(screen.getByPlaceholderText('e.g. period-end filing'), { target: { value: 'all campaigns' } });
+  expect(screen.getByRole('button', { name: 'Generate' })).toBeDisabled();
 });

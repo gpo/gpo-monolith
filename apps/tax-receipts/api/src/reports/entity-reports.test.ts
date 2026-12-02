@@ -62,7 +62,6 @@ describe('entity reports: listing, drift, send-to-CFO (ticket 4.5)', () => {
     });
   }
 
-  const label = () => 'Green Party of Ontario';
 
   it('lists a generated report as clean immediately after generation', async () => {
     await seedReportableReceipt();
@@ -74,7 +73,6 @@ describe('entity reports: listing, drift, send-to-CFO (ticket 4.5)', () => {
         ridingNumber: null,
         actorUserId: baseline.cfoUserId,
         reason: 'generate',
-        politicalEntityLabel: label,
       },
     );
 
@@ -97,7 +95,6 @@ describe('entity reports: listing, drift, send-to-CFO (ticket 4.5)', () => {
         ridingNumber: null,
         actorUserId: baseline.cfoUserId,
         reason: 'generate',
-        politicalEntityLabel: label,
       },
     );
 
@@ -115,7 +112,6 @@ describe('entity reports: listing, drift, send-to-CFO (ticket 4.5)', () => {
         ridingNumber: null,
         actorUserId: baseline.cfoUserId,
         reason: 'generate',
-        politicalEntityLabel: label,
       },
     );
 
@@ -149,7 +145,6 @@ describe('entity reports: listing, drift, send-to-CFO (ticket 4.5)', () => {
         ridingNumber: null,
         actorUserId: baseline.cfoUserId,
         reason: 'generate',
-        politicalEntityLabel: label,
       },
     );
 
@@ -160,7 +155,7 @@ describe('entity reports: listing, drift, send-to-CFO (ticket 4.5)', () => {
     expect(list.find((r) => r.id === result.entityReportId)!.dirty).toBe(false);
   });
 
-  it('never drift-checks a combined report (no single label to rebuild against)', async () => {
+  it('drift-checks a combined report too, naming each entity from the registry (#189)', async () => {
     await seedReportableReceipt();
     const result = await generateAllReport(
       { prisma, storageDir },
@@ -168,12 +163,11 @@ describe('entity reports: listing, drift, send-to-CFO (ticket 4.5)', () => {
         periodId: baseline.periodId,
         actorUserId: baseline.cfoUserId,
         reason: 'generate combined',
-        politicalEntityLabel: label,
       },
     );
 
     const list = await listEntityReports(prisma, baseline.periodId);
-    expect(list.find((r) => r.id === result.entityReportId)!.dirty).toBeNull();
+    expect(list.find((r) => r.id === result.entityReportId)!.dirty).toBe(false);
   });
 
   it('marks a report sent to CFO with a timestamp and a change-log entry', async () => {
@@ -186,7 +180,6 @@ describe('entity reports: listing, drift, send-to-CFO (ticket 4.5)', () => {
         ridingNumber: null,
         actorUserId: baseline.cfoUserId,
         reason: 'generate',
-        politicalEntityLabel: label,
       },
     );
 

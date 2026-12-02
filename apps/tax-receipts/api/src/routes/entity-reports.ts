@@ -11,18 +11,22 @@ import {
   listEntityReports,
   markEntityReportSentToCfo,
 } from '../reports/entity-reports.js';
+import { coversManyRidings } from '../reports/load-receipts.js';
 import { generateS2p2Report } from '../reports/s2p2-report.js';
 import type { SessionUser } from '../plugins/auth.js';
 
 /**
- * Entity reports screen (ticket 4.5, screens.md screen 10). Generation is
- * scoped to one entity's own file, matching the issuance wizard's pattern
- * (spaces.ts) -- the combined all-entities file EO also expects
- * (eo-reporting.md §2) stays callable only from server-side code
- * (`generateAllReport`/`generateS2p2Report` with no `entityKind`), because
- * there is no per-space label source to drive it from a single HTTP call
- * (open-questions.md O39). Nothing here regresses that: it was already true
- * before this ticket.
+ * Entity reports screen (ticket 4.5, screens.md screen 10). Generation covers
+ * one entity kind's file: the party, the leadership contestants, one
+ * riding's association or campaign, or (#189) every association or every
+ * campaign in the period, with `ridingNumber: null`. Each row names its own
+ * entity from the recipient-name registry; nothing is typed. The combined
+ * all-entities file stays callable only from server-side code.
+ *
+ * A report covering more than one riding (every association, every
+ * campaign, or the combined file) holds every riding's contributors, so only
+ * a user who can see every riding can generate, list, open, or download one
+ * (#189).
  *
  * Reading a generated report (the list, its detail, and the CSV) needs
  * `read EntityReport` (the `entityReport.read` permission), not just a
@@ -37,6 +41,16 @@ export async function entityReportRoutes(
 
   const PeriodParams = z.object({ periodId: z.coerce.number().int() });
 
+  /** Whether this user may see a report with this scope: its riding, or
+   *  every riding for one covering many. */
+  const canSeeReport = (
+    user: SessionUser,
+    report: { entityKind: string | null; ridingNumber: number | null },
+  ): boolean =>
+    coversManyRidings(report as Parameters<typeof coversManyRidings>[0])
+      ? user.allRidings
+      : canSeeRiding(user, report.ridingNumber);
+
   r.route({
     method: 'GET',
     url: '/periods/:periodId/entity-reports',
@@ -49,7 +63,7 @@ export async function entityReportRoutes(
       }
 
       const all = await listEntityReports(app.prisma, request.params.periodId);
-      const visible = all.filter((r) => canSeeRiding(user, r.ridingNumber));
+      const visible = all.filter((r) => canSeeReport(user, r));
       return reply.send({ data: visible });
     },
   });
@@ -57,8 +71,9 @@ export async function entityReportRoutes(
   const GenerateEntityReportBody = z.object({
     kind: EntityReportKind,
     entityKind: EntityKind,
+    /** null for the party, leadership, or every riding's association or
+     *  campaign */
     ridingNumber: z.number().int().min(1).max(124).nullable(),
-    politicalEntityLabel: z.string().min(1),
     reason: z.string().min(3),
   });
 
@@ -72,8 +87,18 @@ export async function entityReportRoutes(
       if (!request.ability.can('create', 'EntityReport')) {
         return reply.code(403).send({ error: 'not permitted to generate entity reports' });
       }
-      if (!canSeeRiding(user, request.body.ridingNumber)) {
-        return reply.code(403).send({ error: 'not permitted to see this riding' });
+      if (!canSeeReport(user, request.body)) {
+        return reply.code(403).send({
+          error: coversManyRidings(request.body)
+            ? 'only a user who can see every riding can generate a report covering more than one riding'
+            : 'not permitted to see this riding',
+        });
+      }
+      if (
+        request.body.ridingNumber !== null &&
+        (request.body.entityKind === 'PARTY' || request.body.entityKind === 'LEADERSHIP')
+      ) {
+        return reply.code(400).send({ error: `a ${request.body.entityKind} report has no riding` });
       }
 
       const scope = {
@@ -82,7 +107,6 @@ export async function entityReportRoutes(
         ridingNumber: request.body.ridingNumber,
         actorUserId: user.id,
         reason: request.body.reason,
-        politicalEntityLabel: () => request.body.politicalEntityLabel,
       };
 
       const result =
@@ -107,7 +131,7 @@ export async function entityReportRoutes(
       }
 
       const detail = await getEntityReportDetail(app.prisma, request.params.id);
-      if (!canSeeRiding(user, detail.report.ridingNumber)) {
+      if (!canSeeReport(user, detail.report)) {
         return reply.code(403).send({ error: 'not permitted to see this riding' });
       }
       return reply.send(detail);
@@ -130,7 +154,7 @@ export async function entityReportRoutes(
         include: { artifact: true },
       });
       if (!report?.artifact) return reply.code(404).send({ error: 'not found' });
-      if (!canSeeRiding(user, report.ridingNumber)) {
+      if (!canSeeReport(user, report)) {
         return reply.code(403).send({ error: 'not permitted to see this riding' });
       }
 

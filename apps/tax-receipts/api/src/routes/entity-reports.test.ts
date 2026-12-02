@@ -6,7 +6,15 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { hashPassword } from '../auth/password.js';
 import { withChangeLog } from '../changelog/write.js';
-import { issueReceipt as fixtureIssueReceipt, resetDb, seedBaseline, testPrisma, createTestContribution, fixtureContact } from '../test/db.js';
+import {
+  issueReceipt as fixtureIssueReceipt,
+  resetDb,
+  seedBaseline,
+  testAssociationName,
+  testPrisma,
+  createTestContribution,
+  fixtureContact,
+} from '../test/db.js';
 
 const prisma = testPrisma();
 const SECRET = 'test-session-secret-at-least-32-characters-long';
@@ -90,7 +98,6 @@ describe('entity report routes (ticket 4.5)', () => {
         kind: 'ALL',
         entityKind: 'PARTY',
         ridingNumber: null,
-        politicalEntityLabel: 'Green Party of Ontario',
         reason: 'generate',
       },
     });
@@ -108,7 +115,6 @@ describe('entity report routes (ticket 4.5)', () => {
         kind: 'ALL',
         entityKind: 'PARTY',
         ridingNumber: null,
-        politicalEntityLabel: 'Green Party of Ontario',
         reason: 'generate ALL report',
       },
     });
@@ -139,7 +145,7 @@ describe('entity report routes (ticket 4.5)', () => {
     });
     expect(csv.statusCode).toBe(200);
     expect(csv.headers['content-type']).toContain('text/csv');
-    expect(csv.body).toContain('Green Party of Ontario');
+    expect(csv.body).toContain(',P,GPO,');
   });
 
   it('403s listing, viewing, and downloading reports for a role without entityReport.read (EO row 66)', async () => {
@@ -152,7 +158,6 @@ describe('entity report routes (ticket 4.5)', () => {
         kind: 'ALL',
         entityKind: 'PARTY',
         ridingNumber: null,
-        politicalEntityLabel: 'Green Party of Ontario',
         reason: 'generate ALL report',
       },
     });
@@ -237,7 +242,6 @@ describe('entity report routes (ticket 4.5)', () => {
         kind: 'ALL',
         entityKind: 'CAMPAIGN',
         ridingNumber: 84,
-        politicalEntityLabel: 'Some Campaign',
         reason: 'generate',
       },
     });
@@ -245,6 +249,79 @@ describe('entity report routes (ticket 4.5)', () => {
     expect(res.json().findings).toHaveLength(1);
     expect(res.json().findings[0].ruleRef).toBe('REP4');
     void contributionId;
+  });
+
+  it('only lets a user who can see every riding generate, list, or download a multi-riding report (#189)', async () => {
+    await prisma.riding.create({ data: { ridingNumber: 84, name: 'Parry Sound-Muskoka', qomonApiKey: 'x' } });
+    const caContribution = await createTestContribution(prisma, {
+      qomonTransactionId: 2n,
+      contactId: (await prisma.contribution.findUniqueOrThrow({ where: { id: contributionId } })).contactId,
+      amountCents: 7_500,
+      acceptedAt: new Date('2026-03-02T12:00:00Z'),
+    });
+    await withChangeLog(prisma, { userId: baseline.cfoUserId, reason: 'seed metadata' }, async (ctx) => {
+      const after = await ctx.tx.contribution.update({
+        where: { id: caContribution.id },
+        data: { periodId: baseline.periodId, entityKind: 'CA', ridingNumber: 84, receivedBy: 'GPO' },
+      });
+      await ctx.log({ subjectType: 'Contribution', subjectId: caContribution.id, after });
+    });
+    await fixtureIssueReceipt(prisma, {
+      contactId: caContribution.contactId,
+      contributionId: caContribution.id,
+      periodId: baseline.periodId,
+      amountCents: 7_500,
+      actorUserId: baseline.cfoUserId,
+      entityKind: 'CA',
+      ridingNumber: 84,
+    });
+    // a filer limited to riding 84
+    await prisma.user.create({
+      data: {
+        email: 'riding-filer@gpo.test',
+        name: 'Riding Filer',
+        roleKey: 'party_cfo',
+        passwordHash: await hashPassword('riding-pass-phrase'),
+        allRidings: false,
+        ridingGrants: [84],
+      },
+    });
+    const generate = async (email: string, password: string, ridingNumber: number | null) => {
+      const cookie = await login(email, password);
+      return app.inject({
+        method: 'POST',
+        url: `/periods/${baseline.periodId}/entity-reports`,
+        cookies: { [cookie.name]: cookie.value },
+        payload: { kind: 'ALL', entityKind: 'CA', ridingNumber, reason: 'every association' },
+      });
+    };
+
+    const refused = await generate('riding-filer@gpo.test', 'riding-pass-phrase', null);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().error).toMatch(/see every riding/);
+    expect((await generate('riding-filer@gpo.test', 'riding-pass-phrase', 84)).statusCode).toBe(201);
+
+    const all = await generate('cfo@gpo.test', 'cfo-pass-phrase', null);
+    expect(all.statusCode).toBe(201);
+    const cfo = await login('cfo@gpo.test', 'cfo-pass-phrase');
+    const csv = await app.inject({
+      method: 'GET',
+      url: `/entity-reports/${all.json().entityReportId}/csv`,
+      cookies: { [cfo.name]: cfo.value },
+    });
+    expect(csv.body).toContain(`,A,${testAssociationName(84)},75.00,`);
+
+    const limited = await login('riding-filer@gpo.test', 'riding-pass-phrase');
+    const list = await app.inject({
+      method: 'GET',
+      url: `/periods/${baseline.periodId}/entity-reports`,
+      cookies: { [limited.name]: limited.value },
+    });
+    expect(list.json().data.map((r: { ridingNumber: number | null }) => r.ridingNumber)).toEqual([84]);
+    for (const url of [`/entity-reports/${all.json().entityReportId}`, `/entity-reports/${all.json().entityReportId}/csv`]) {
+      const res = await app.inject({ method: 'GET', url, cookies: { [limited.name]: limited.value } });
+      expect(res.statusCode).toBe(403);
+    }
   });
 
   it('lets the party CFO mark a report sent to the CFO', async () => {
@@ -257,7 +334,6 @@ describe('entity report routes (ticket 4.5)', () => {
         kind: 'ALL',
         entityKind: 'PARTY',
         ridingNumber: null,
-        politicalEntityLabel: 'Green Party of Ontario',
         reason: 'generate',
       },
     });
