@@ -29,10 +29,11 @@ export function QomonSettingsSection() {
     onSuccess: () => {
       setApiKey('');
       setReason('');
-      // contributor ownership follows this setting (D13)
+      // whether contributor copies go to Qomon follows this setting (#159)
       return Promise.all([
         qc.invalidateQueries({ queryKey: ['qomon-settings'] }),
         qc.invalidateQueries({ queryKey: ['contact-settings'] }),
+        qc.invalidateQueries({ queryKey: ['qomon-copy'] }),
       ]);
     },
   });
@@ -66,9 +67,11 @@ export function QomonSettingsSection() {
           </Badge>
         </Group>
         <Text size="sm" c="dimmed">
-          While Qomon is off, contributors are kept in this tool only, Qomon contacts cannot be edited,
-          and the party mirror sweep does not run. Enabled, a contributor added or edited here is
-          written to Qomon first. Ridings with their own space are set up under Ridings.
+          This tool is the system of record for contributors; Qomon gets a read-only copy. While Qomon
+          is off, contributors are saved here and their copies wait, and the party mirror sweep does not
+          run. Enabled, a contributor added or edited here is saved first and then copied to Qomon.
+          Nothing changed in Qomon changes a contributor here. Ridings with their own space are set up
+          under Ridings.
         </Text>
         <Checkbox
           label="Enabled"
@@ -113,7 +116,48 @@ export function QomonSettingsSection() {
         {save.isError && (
           <Alert color="red">{save.error instanceof ApiError ? save.error.message : 'Failed to save.'}</Alert>
         )}
+        <QomonCopyBacklog />
       </Stack>
     </Card>
+  );
+}
+
+/** How many contributors Qomon has not caught up with, and a way to send
+ *  them now rather than after the next party sweep (#159). */
+function QomonCopyBacklog() {
+  const qc = useQueryClient();
+  const backlog = useQuery({ queryKey: ['qomon-copy'], queryFn: api.qomonCopyBacklog, retry: false });
+  const send = useMutation({
+    mutationFn: api.sendPendingQomonCopies,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['qomon-copy'] }),
+  });
+  if (!backlog.data) return null;
+  const { qomonEnabled, pending, failed } = backlog.data;
+  return (
+    <Stack gap="xs" mt="sm">
+      <Text fw={600} size="sm">
+        Contributor copies
+      </Text>
+      <Text size="sm">
+        {pending + failed === 0
+          ? 'Qomon holds a current copy of every contributor.'
+          : `${pending} waiting to be copied to Qomon, ${failed} whose last copy failed.`}{' '}
+        {qomonEnabled ? 'They are retried after each party sweep.' : 'They are sent once Qomon is enabled.'}
+      </Text>
+      {qomonEnabled && pending + failed > 0 && (
+        <Group>
+          <Button size="xs" variant="light" loading={send.isPending} onClick={() => send.mutate()}>
+            Send waiting copies now
+          </Button>
+        </Group>
+      )}
+      {send.data && (
+        <Text size="sm" c={send.data.failed > 0 ? 'orange' : 'dimmed'}>
+          Sent {send.data.sent} of {send.data.attempted}.
+          {send.data.failures.slice(0, 5).map((f) => ` ${f.name} (${f.contributorId}): ${f.error}.`)}
+        </Text>
+      )}
+      {send.isError && <Alert color="red">{send.error.message}</Alert>}
+    </Stack>
   );
 }

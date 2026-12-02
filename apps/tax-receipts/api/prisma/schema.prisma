@@ -294,9 +294,39 @@ model Contact {
   workItems        WorkItem[]
   emailMessages    EmailMessage[]
   cyclePreferences DonorCyclePreference[]
+  qomonCopy        ContactQomonCopy?
 
   @@index([mergedIntoId])
   @@map("contact")
+}
+
+enum QomonCopyState {
+  /// changed in Cedar since the last copy reached Qomon (or never copied)
+  PENDING
+  /// Qomon holds Cedar's current values
+  SENT
+  /// the last attempt failed; retried after each party sweep
+  FAILED
+}
+
+/// Qomon's read-only copy of one contributor (#159). Cedar is the system of
+/// record: a contributor is saved in Cedar first, then copied to the party
+/// Qomon space, and nothing in Qomon changes the Cedar record. This row
+/// tracks whether Qomon has caught up; it is operational state, not a
+/// guarded table. See contacts/qomon-copy.ts.
+model ContactQomonCopy {
+  contactId     String         @id
+  state         QomonCopyState @default(PENDING)
+  attempts      Int            @default(0)
+  lastError     String?
+  lastAttemptAt DateTime?
+  sentAt        DateTime?
+  updatedAt     DateTime       @updatedAt
+
+  contact Contact @relation(fields: [contactId], references: [id])
+
+  @@index([state])
+  @@map("contact_qomon_copy")
 }
 
 model AddressSnapshot {

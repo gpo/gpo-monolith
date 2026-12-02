@@ -1,18 +1,19 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Alert, Badge, Button, Card, Group, Loader, Stack, Table, Text, TextInput } from '@mantine/core';
-import { api, type ContactSource, type FormattedAddress } from '../api.js';
+import { api, type FormattedAddress, type QomonCopyStatus } from '../api.js';
 import { ChangeHistoryCard, ChangeHistoryTable } from '../components/change-history.js';
 import { CardPaymentModal } from '../components/card-payment-modal.js';
-import { ContactFormModal, ownershipNote } from '../components/contact-form-modal.js';
+import { ContactFormModal } from '../components/contact-form-modal.js';
 import { ContributorContributions } from '../components/contributor-contributions.js';
 import { PageHeader } from '../components/PageHeader.js';
 
 /**
- * Contributors (D13; EO evaluation rows 20 to 23): find a contributor, add
- * one, and see and edit one's details with their change history. Where a
- * record lives (Qomon or this tool) is shown on every row.
+ * Contributors (EO evaluation rows 20 to 23): find a contributor, add one,
+ * and see and edit one's details with their change history. Cedar is the
+ * system of record (#159); the detail page shows whether Qomon's read-only
+ * copy has caught up.
  */
 
 function formatAddress(a: FormattedAddress | null | undefined): string {
@@ -20,14 +21,18 @@ function formatAddress(a: FormattedAddress | null | undefined): string {
   return `${a.line1}, ${a.city} ${a.province} ${a.postalCode}`;
 }
 
-export function SourceBadge({ source }: { source: ContactSource }) {
-  return source === 'qomon' ? (
-    <Badge variant="light" color="blue">
-      Qomon
-    </Badge>
-  ) : (
-    <Badge variant="light" color="gray">
-      This tool
+const COPY_BADGE: Record<QomonCopyStatus['state'], { color: string; label: string }> = {
+  SENT: { color: 'green', label: 'Copied to Qomon' },
+  PENDING: { color: 'yellow', label: 'Waiting to copy to Qomon' },
+  FAILED: { color: 'red', label: 'Qomon copy failed' },
+};
+
+export function QomonCopyBadge({ copy }: { copy: QomonCopyStatus | null }) {
+  if (!copy) return null;
+  const { color, label } = COPY_BADGE[copy.state];
+  return (
+    <Badge variant="light" color={color}>
+      {label}
     </Badge>
   );
 }
@@ -69,7 +74,6 @@ export function ContributorsPage() {
               <Table.Th>Name</Table.Th>
               <Table.Th>Email</Table.Th>
               <Table.Th>Address</Table.Th>
-              <Table.Th>Kept in</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -89,9 +93,6 @@ export function ContributorsPage() {
                       no address
                     </Text>
                   )}
-                </Table.Td>
-                <Table.Td>
-                  <SourceBadge source={c.qomonContactId === null ? 'tool' : 'qomon'} />
                 </Table.Td>
               </Table.Tr>
             ))}
@@ -118,6 +119,12 @@ export function ContributorsPage() {
 export function ContributorDetailPage({ id }: { id: string }) {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const detail = useQuery({ queryKey: ['contact', id], queryFn: () => api.getContact(id) });
+  const settings = useQuery({ queryKey: ['contact-settings'], queryFn: api.contactSettings });
+  const qc = useQueryClient();
+  const resend = useMutation({
+    mutationFn: () => api.sendContactQomonCopy(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['contact', id] }),
+  });
   const [editing, setEditing] = useState(false);
   const [charging, setCharging] = useState(false);
 
@@ -157,17 +164,12 @@ export function ContributorDetailPage({ id }: { id: string }) {
           ; edit that one instead.
         </Alert>
       )}
-      {!c.editable && (
-        <Alert color="gray">
-          This is a Qomon contact and Qomon is not connected here, so it cannot be edited in this tool.
-        </Alert>
-      )}
 
       <Card withBorder>
         <Stack gap="xs">
           <Group gap="xs">
             <Text fw={600}>Details</Text>
-            <SourceBadge source={c.source} />
+            <QomonCopyBadge copy={c.qomonCopy} />
           </Group>
           <Group grow>
             <Text>First name: {c.firstName ?? '—'}</Text>
@@ -177,7 +179,7 @@ export function ContributorDetailPage({ id }: { id: string }) {
           <Group grow>
             <Text>Email: {c.email ?? '—'}</Text>
             <Text>Contributor id: {c.contributorId}</Text>
-            <Text>Qomon contact: {c.qomonContactId ?? 'none (kept in this tool)'}</Text>
+            <Text>Qomon contact: {c.qomonContactId ?? 'none yet'}</Text>
           </Group>
           <Text size="sm" c={c.formattedAddress ? undefined : 'orange'}>
             Address:{' '}
@@ -185,12 +187,35 @@ export function ContributorDetailPage({ id }: { id: string }) {
               ? `${formatAddress(c.formattedAddress)}, ${c.formattedAddress.country}`
               : 'none on file; a receipt cannot be issued until one is added'}
           </Text>
-          {(ownershipNote('edit', c.source) || c.lastSyncedAt) && (
-            <Text size="xs" c="dimmed">
-              {ownershipNote('edit', c.source)}
-              {c.lastSyncedAt && ` Last copied from Qomon ${new Date(c.lastSyncedAt).toLocaleString()}.`}
-            </Text>
+          <Text size="xs" c="dimmed">
+            This record is kept here; Qomon holds a read-only copy, and nothing changed in Qomon changes it.
+            {c.qomonCopy?.sentAt && ` Last copied to Qomon ${new Date(c.qomonCopy.sentAt).toLocaleString()}.`}
+            {c.qomonCopy?.state === 'PENDING' &&
+              settings.data &&
+              !settings.data.qomonEnabled &&
+              ' Qomon is off, so the copy will be sent once it is enabled.'}
+          </Text>
+          {c.qomonCopy?.state === 'FAILED' && c.qomonCopy.lastError && (
+            <Alert color="red" variant="light" title="The last copy to Qomon failed">
+              {c.qomonCopy.lastError}. It is retried after each Qomon sweep.
+            </Alert>
           )}
+          {me.data?.can.editContacts &&
+            settings.data?.qomonEnabled &&
+            c.qomonCopy &&
+            c.qomonCopy.state !== 'SENT' &&
+            !c.mergedIntoId && (
+              <Group>
+                <Button size="xs" variant="light" loading={resend.isPending} onClick={() => resend.mutate()}>
+                  Send to Qomon now
+                </Button>
+                {resend.isError && (
+                  <Text size="xs" c="red">
+                    {resend.error.message}
+                  </Text>
+                )}
+              </Group>
+            )}
         </Stack>
       </Card>
 

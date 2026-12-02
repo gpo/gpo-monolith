@@ -2,13 +2,14 @@ import { InMemoryQomon } from '@gpo/qomon-client/fake';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { fixtureContact, fixtureWrite, makeContribution, resetDb, seedBaseline, testPrisma } from '../test/db.js';
 import {
-  ContactOwnedByQomonError,
   ContactWriteError,
   createContact,
   PossibleDuplicateContactError,
+  importQomonContact,
   updateContact,
   type ContactInput,
 } from './write.js';
+import { copyPendingContactsToQomon } from './qomon-copy.js';
 
 const prisma = testPrisma();
 
@@ -23,7 +24,7 @@ async function contactEntries(contactId: string) {
   return prisma.changeLogEntry.findMany({ where: { subjectType: 'Contact', subjectId: contactId }, orderBy: { at: 'asc' } });
 }
 
-describe('contact writes (D13)', () => {
+describe('contact writes (#159: Cedar first)', () => {
   let actorUserId: string;
 
   beforeEach(async () => {
@@ -31,7 +32,7 @@ describe('contact writes (D13)', () => {
     actorUserId = (await seedBaseline(prisma)).adminUserId;
   });
 
-  describe('with no Qomon configured, the tool owns its contacts', () => {
+  describe('with Qomon off', () => {
     it('adds a contributor with no Qomon link and logs the creation with the actor and reason', async () => {
       const contact = await createContact({ prisma }, { actorUserId, reason: 'walk-in cheque', contact: ADA });
 
@@ -102,11 +103,19 @@ describe('contact writes (D13)', () => {
       expect(confirmed.name).toBe('William King');
     });
 
-    it('refuses to edit a Qomon contact while Qomon is not configured', async () => {
+    it('edits a Qomon-linked contributor while Qomon is off, and queues its copy', async () => {
       const linked = await fixtureContact(prisma, { data: { name: 'Q Donor', firstName: 'Q', lastName: 'Donor', qomonContactId: 7n } });
-      await expect(
-        updateContact({ prisma }, { actorUserId, reason: 'fix', contactId: linked.id, contact: { ...ADA } }),
-      ).rejects.toBeInstanceOf(ContactOwnedByQomonError);
+      const updated = await updateContact({ prisma }, { actorUserId, reason: 'fix', contactId: linked.id, contact: { ...ADA } });
+      expect(updated).toMatchObject({ name: 'Ada Lovelace', qomonContactId: 7n });
+      expect(await prisma.contactQomonCopy.findUnique({ where: { contactId: linked.id } })).toMatchObject({ state: 'PENDING' });
+    });
+
+    it('queues a new contributor for Qomon, to copy once Qomon is enabled', async () => {
+      const contact = await createContact({ prisma }, { actorUserId, reason: 'walk-in', contact: ADA });
+      expect(await prisma.contactQomonCopy.findUnique({ where: { contactId: contact.id } })).toMatchObject({
+        state: 'PENDING',
+        attempts: 0,
+      });
     });
 
     it('refuses to edit a merged-away contact', async () => {
@@ -141,45 +150,86 @@ describe('contact writes (D13)', () => {
     });
   });
 
-  describe('with Qomon configured, Qomon owns them', () => {
-    it('creates the contributor in Qomon first, then mirrors it with its Qomon id', async () => {
+  describe('with Qomon enabled, Qomon gets a copy', () => {
+    const copyOf = (contactId: string) => prisma.contactQomonCopy.findUniqueOrThrow({ where: { contactId } });
+
+    it('saves the contributor in Cedar, then creates the Qomon copy and links it', async () => {
       const qomon = new InMemoryQomon();
       const contact = await createContact({ prisma, qomon }, { actorUserId, reason: 'new donor by phone', contact: ADA });
 
       expect(contact.qomonContactId).not.toBeNull();
-      // the Qomon id is kept as a reference; the EO contributor id is the tool's own (#170)
+      // the Qomon id is kept as a link; the EO contributor id is Cedar's own (#170)
       expect(contact.contributorId).toMatch(/^\d{8,10}$/);
       expect(contact.contributorId).not.toBe(String(contact.qomonContactId));
       const inQomon = await qomon.getContact(Number(contact.qomonContactId));
       expect(inQomon).toMatchObject({ firstname: 'Ada', surname: 'Lovelace', mail: 'ada@example.org' });
       expect(inQomon.address).toMatchObject({ street: 'Queen St', postalcode: 'N1H 1A1' });
-      expect(contact).toMatchObject({ name: 'Ada Lovelace', email: 'ada@example.org' });
-      expect(contact.lastSyncedAt).not.toBeNull();
+      expect(await copyOf(contact.id)).toMatchObject({ state: 'SENT', attempts: 1, lastError: null });
 
-      const [entry] = await contactEntries(contact.id);
-      expect(entry).toMatchObject({ actorUserId, reason: 'new donor by phone', before: null });
+      const entries = await contactEntries(contact.id);
+      expect(entries[0]).toMatchObject({ actorUserId, reason: 'new donor by phone', before: null });
+      expect(entries[1]).toMatchObject({ actorUserId, reason: expect.stringMatching(/^Qomon copy: created Qomon contact \d+$/) });
     });
 
-    it('writes nothing locally when Qomon refuses the contact', async () => {
+    it('saves the contributor even when Qomon fails, and records the failure on the copy', async () => {
       const qomon = new InMemoryQomon();
-      // the fake, like Qomon, refuses a contact with no surname
-      const refusing = {
-        createContact: () => qomon.createContact({ firstname: 'Ada' }),
+      const down = {
+        createContact: () => Promise.reject(new Error('Qomon is down')),
         getContact: (id: number) => qomon.getContact(id),
         updateContact: (id: number, changes: object) => qomon.updateContact(id, changes),
+        findContacts: () => Promise.reject(new Error('Qomon is down')),
       };
-      await expect(createContact({ prisma, qomon: refusing }, { actorUserId, reason: 'x', contact: ADA })).rejects.toThrow(
-        'firstname and surname required',
-      );
-      expect(await prisma.contact.count()).toBe(0);
+      const contact = await createContact({ prisma, qomon: down }, { actorUserId, reason: 'x', contact: ADA });
+      expect(contact).toMatchObject({ name: 'Ada Lovelace', qomonContactId: null });
+      expect(await copyOf(contact.id)).toMatchObject({ state: 'FAILED', attempts: 1, lastError: 'Qomon is down' });
+
+      // the next attempt, with Qomon back, gets through
+      const result = await copyPendingContactsToQomon(prisma, qomon);
+      expect(result).toMatchObject({ attempted: 1, sent: 1, failed: 0 });
+      expect(await copyOf(contact.id)).toMatchObject({ state: 'SENT', attempts: 2, lastError: null });
     });
 
-    it('writes only the changed fields to Qomon, keeping what Qomon holds beyond them, and logs the edit', async () => {
+    it('links a contributor Qomon already holds instead of duplicating it', async () => {
+      const qomon = new InMemoryQomon();
+      const held = qomon.seedContact({ firstname: 'Ada', surname: 'Lovelace', mail: 'ada@example.org', phone: '519-555-0100' });
+      const contact = await createContact({ prisma, qomon }, { actorUserId, reason: 'new', contact: ADA });
+
+      expect(contact.qomonContactId).toBe(BigInt(held.id!));
+      const inQomon = await qomon.getContact(held.id!);
+      // Cedar's values, keeping what only Qomon holds
+      expect(inQomon).toMatchObject({ firstname: 'Ada', phone: '519-555-0100' });
+      expect(inQomon.address).toMatchObject({ postalcode: 'N1H 1A1' });
+      expect((await qomon.findContacts({ surname: 'Lovelace' })).length).toBe(1);
+      const entries = await contactEntries(contact.id);
+      expect(entries[1]!.reason).toBe(`Qomon copy: linked to Qomon contact ${held.id}, which Qomon already held`);
+    });
+
+    it('matches on name and postal code when there is no email', async () => {
+      const qomon = new InMemoryQomon();
+      const held = qomon.seedContact({ firstname: 'Ada', surname: 'Lovelace', address: { postalcode: 'N1H 1A1' } });
+      const contact = await createContact({ prisma, qomon }, { actorUserId, reason: 'new', contact: { ...ADA, email: null } });
+      expect(contact.qomonContactId).toBe(BigInt(held.id!));
+    });
+
+    it('refuses to link a Qomon contact that is already the copy of another contributor', async () => {
+      const qomon = new InMemoryQomon();
+      const first = await createContact({ prisma, qomon }, { actorUserId, reason: 'new', contact: ADA });
+      const second = await createContact(
+        { prisma, qomon },
+        { actorUserId, reason: 'same person, entered twice', contact: ADA, allowDuplicate: true },
+      );
+      expect(second.qomonContactId).toBeNull();
+      expect(await copyOf(second.id)).toMatchObject({
+        state: 'FAILED',
+        lastError: expect.stringContaining(`already the copy of contributor ${first.contributorId}`),
+      });
+    });
+
+    it('an edit saves in Cedar and overwrites the Qomon copy with Cedar values', async () => {
       const qomon = new InMemoryQomon();
       const contact = await createContact({ prisma, qomon }, { actorUserId, reason: 'new', contact: ADA });
       const qomonId = Number(contact.qomonContactId);
-      // changed in Qomon since: a phone number the tool does not model, and
-      // a new email the local copy has not seen yet
+      // changed in Qomon since: neither reaches Cedar, and Cedar's email wins
       await qomon.updateContact(qomonId, { phone: '519-555-0100', mail: 'ada@new.example.org' });
 
       const updated = await updateContact(
@@ -187,24 +237,69 @@ describe('contact writes (D13)', () => {
         { actorUserId, reason: 'married name', contactId: contact.id, contact: { ...ADA, lastName: 'King' } },
       );
 
+      expect(updated).toMatchObject({ name: 'Ada King', lastName: 'King', email: 'ada@example.org' });
       const inQomon = await qomon.getContact(qomonId);
-      expect(inQomon).toMatchObject({ surname: 'King', phone: '519-555-0100', mail: 'ada@new.example.org' });
-      // the mirror is what Qomon now holds, including the email changed there
-      expect(updated).toMatchObject({ name: 'Ada King', lastName: 'King', email: 'ada@new.example.org' });
+      expect(inQomon).toMatchObject({ surname: 'King', phone: '519-555-0100', mail: 'ada@example.org' });
+      expect(await copyOf(contact.id)).toMatchObject({ state: 'SENT' });
       const entries = await contactEntries(contact.id);
-      expect(entries[1]).toMatchObject({ reason: 'married name', actorUserId });
-      expect(entries[1]!.before).toMatchObject({ lastName: 'Lovelace' });
-      expect(entries[1]!.after).toMatchObject({ lastName: 'King' });
+      const edit = entries.find((e) => e.reason === 'married name')!;
+      expect(edit.before).toMatchObject({ lastName: 'Lovelace' });
+      expect(edit.after).toMatchObject({ lastName: 'King' });
     });
 
-    it('edits a tool-owned contact locally even when Qomon is configured', async () => {
+    it('saves the edit but fails the copy when the party space has no such Qomon contact', async () => {
       const qomon = new InMemoryQomon();
-      const local = await createContact({ prisma }, { actorUserId, reason: 'before Qomon was set up', contact: ADA });
+      const linked = await fixtureContact(prisma, {
+        data: { name: 'Ada Lovelace', firstName: 'Ada', lastName: 'Lovelace', qomonContactId: 999_999n },
+      });
       const updated = await updateContact(
         { prisma, qomon },
-        { actorUserId, reason: 'typo', contactId: local.id, contact: { ...ADA, firstName: 'Augusta' } },
+        { actorUserId, reason: 'typo', contactId: linked.id, contact: { ...ADA, firstName: 'Augusta' } },
       );
-      expect(updated).toMatchObject({ qomonContactId: null, firstName: 'Augusta' });
+      // the link is kept (it may be a riding space's id); a person decides
+      expect(updated).toMatchObject({ firstName: 'Augusta', qomonContactId: 999_999n });
+      expect(await copyOf(linked.id)).toMatchObject({
+        state: 'FAILED',
+        lastError: expect.stringContaining('the party Qomon space has no contact 999999'),
+      });
+    });
+  });
+
+  describe('the import sweep never changes a Cedar contributor', () => {
+    it('returns a linked contributor as it is, without asking Qomon', async () => {
+      const linked = await fixtureContact(prisma, { data: { name: 'Q Donor', firstName: 'Q', lastName: 'Donor', qomonContactId: 7n } });
+      let fetched = 0;
+      const got = await importQomonContact(prisma, {
+        reason: 'import',
+        qomonContactId: 7,
+        fetch: async () => {
+          fetched += 1;
+          return { id: 7, firstname: 'Changed', surname: 'In Qomon' };
+        },
+      });
+      expect(got).toMatchObject({ id: linked.id, name: 'Q Donor' });
+      expect(fetched).toBe(0);
+    });
+
+    it('links an unlinked contributor with the same email and surname, and queues Cedar values for Qomon', async () => {
+      const local = await createContact({ prisma }, { actorUserId, reason: 'walk-in', contact: ADA });
+      const got = await importQomonContact(prisma, {
+        reason: 'import',
+        qomonContactId: 42,
+        fetch: async () => ({ id: 42, firstname: 'Adah', surname: 'lovelace', mail: 'ADA@example.org' }),
+      });
+      expect(got).toMatchObject({ id: local.id, firstName: 'Ada', qomonContactId: 42n });
+      expect(await prisma.contactQomonCopy.findUnique({ where: { contactId: local.id } })).toMatchObject({ state: 'PENDING' });
+    });
+
+    it('creates a new contributor from Qomon when Cedar has none, already copied', async () => {
+      const got = await importQomonContact(prisma, {
+        reason: 'import',
+        qomonContactId: 43,
+        fetch: async () => ({ id: 43, firstname: 'Grace', surname: 'Hopper', mail: 'grace@example.org' }),
+      });
+      expect(got).toMatchObject({ name: 'Grace Hopper', qomonContactId: 43n });
+      expect(await prisma.contactQomonCopy.findUnique({ where: { contactId: got.id } })).toMatchObject({ state: 'SENT' });
     });
   });
 

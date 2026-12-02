@@ -126,8 +126,8 @@ those accounts, on any environment reachable from the internet.
 ## After deploying: Qomon
 
 Qomon is not configured through the environment. A new deployment starts
-with Qomon off: the tool owns its contributors (D13), Qomon-linked ones
-cannot be edited, and the mirror sweep refuses. To connect it, sign in as a
+with Qomon off: contributors are saved in the tool and their Qomon copies
+wait (#159), and the mirror sweep refuses. To connect it, sign in as a
 system administrator and open **Admin > Qomon**: enter the API key (and the
 base URL if it is not `https://incoming.qomon.app`), tick **Enabled**, and
 save with a reason. It takes effect on the next request. On staging, use a

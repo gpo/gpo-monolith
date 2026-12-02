@@ -6,22 +6,16 @@ import { BULK_EDIT_MAX_ROWS, bulkEditContributionMetadata } from '../contributio
 import { getContributionDetail } from '../contributions/detail.js';
 import { listContributions } from '../contributions/list.js';
 import { editContributionMetadata } from '../contributions/metadata-edit.js';
-import { refreshContributionContact } from '../contributions/refresh-contact.js';
 import type { SessionUser } from '../plugins/auth.js';
-import type { QomonSource } from '../qomon/settings.js';
 
 /**
  * Contributions list (ticket 1.3, screens.md 2), detail (ticket 1.5,
  * screens.md 3), metadata edit (ticket 1.2), and bulk edit (ticket 1.4).
  * The tool owns contributions (D12), so the edit and bulk-edit routes work on
- * the local database only. The one route that talks to Qomon is the donor
- * refresh, for contacts Qomon owns (D13); it returns 501 until Qomon is
- * enabled in Admin > Qomon.
+ * the local database only. Nothing here reads contributors from Qomon:
+ * Cedar owns them (#159).
  */
-export async function contributionRoutes(
-  app: FastifyInstance,
-  opts: { qomon: QomonSource },
-): Promise<void> {
+export async function contributionRoutes(app: FastifyInstance): Promise<void> {
   const r = app.withTypeProvider<ZodTypeProvider>();
 
   const ContributionListQuery = z.object({
@@ -90,24 +84,6 @@ export async function contributionRoutes(
       );
       if (!detail) return reply.code(404).send({ error: 'not found' });
       return reply.send(detail);
-    },
-  });
-
-  r.route({
-    method: 'POST',
-    url: '/contributions/:id/refresh-contact',
-    schema: { params: z.object({ id: z.string() }) },
-    handler: async (request, reply) => {
-      const user = request.user as SessionUser | undefined;
-      if (!user) return reply.code(401).send({ error: 'authentication required' });
-      const qomon = await opts.qomon();
-      if (!qomon) {
-        return reply
-          .code(501)
-          .send({ error: 'Qomon is not enabled (Admin > Qomon); cannot refresh the donor' });
-      }
-      const outcome = await refreshContributionContact(app.prisma, qomon, request.params.id, user.id);
-      return reply.send({ outcome });
     },
   });
 

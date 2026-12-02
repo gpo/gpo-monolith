@@ -194,8 +194,9 @@ need a contact or contribution row directly use `fixtureContact` and
 Contributors (`contact` rows) are added and edited under **Contributors**
 (`/contributors`), from the donor picker on payment entry, and from a
 contribution's detail page. All writes go through `api/src/contacts/write.ts`.
-Who owns a contact depends on whether Qomon is enabled. That is a database
-setting (`qomon_settings`, `api/src/qomon/settings.ts`), not an environment
+Cedar is the system of record for contributors; Qomon holds a read-only
+copy (#159). Whether copies are sent depends on whether Qomon is enabled.
+That is a database setting (`qomon_settings`, `api/src/qomon/settings.ts`), not an environment
 variable: a system administrator enables the party-level space under
 **Admin > Qomon** with an API key, and until then the tool never talks to
 Qomon, so a fresh database (a new deployment, the e2e suite) is
@@ -205,15 +206,42 @@ the API reports only whether one is on file, and the `QomonSettings`
 change-log entry records the same. Riding spaces (Admin > Ridings) use the
 party-level base URL unless they set their own.
 
-- **Without Qomon**, contacts are owned by the tool: a new one has no
-  `qomonContactId`, and edits update the row.
-- **With Qomon**, a new contributor is created in Qomon first and then
-  mirrored with its Qomon id. Editing a Qomon-linked contact writes only the
-  changed fields to Qomon (read, merge, full replace, via
-  `QomonApi.updateContact`) and then mirrors what Qomon holds. If Qomon
-  refuses, nothing is written locally.
-- A Qomon-linked contact cannot be edited while Qomon is off (409). A
-  contact with no Qomon link stays tool-owned either way.
+- **Every write is Cedar first.** Adding or editing a contributor writes
+  the `contact` row in its own change-logged transaction and, in the same
+  transaction, marks its `contact_qomon_copy` row PENDING. Every contact
+  is editable, linked to Qomon or not, whether or not Qomon is on.
+- **Then the copy** (`api/src/contacts/qomon-copy.ts`). With Qomon on,
+  `copyContactToQomon` runs straight after the save. A linked contact is
+  updated in Qomon with Cedar's values (read, merge, full replace, via
+  `QomonApi.updateContact`; a blank email or address in Cedar is left out
+  rather than cleared). An unlinked one is first looked up with
+  `QomonApi.findContacts` (Qomon's contact search: same email and surname,
+  or, with no email, same first name, surname, and postal code); a match
+  is linked and updated, the lowest id winning, and only no match creates a
+  new Qomon contact. Making the link writes `qomonContactId` with its own
+  `Contact` change-log entry. A Qomon contact already linked to another
+  Cedar contact is refused, with a message to merge the two. A linked
+  contact the party space does not have (deleted there, or an id from a
+  riding's own space) fails rather than being recreated, so a person
+  decides.
+- **Failures never undo the save.** The copy row records SENT, or FAILED
+  with the error and attempt count. `copyPendingContactsToQomon` retries
+  every PENDING or FAILED copy (and any unmerged, unlinked contact with no
+  row, such as a seeded one) after each party sweep run
+  (`sync/execute-target.ts`, counts only in the run result), from
+  `POST /contacts/qomon-copy/send` (Admin > Qomon), and per contact from
+  `POST /contacts/:id/qomon-copy`.
+- **Nothing in Qomon changes a Cedar contact.** The import sweep calls
+  `importQomonContact`: a linked contact is returned untouched and Qomon is
+  not even asked; an unlinked, unmerged Cedar contact with the same email
+  and surname is linked (its copy marked PENDING so Qomon gets Cedar's
+  values); otherwise a new contact is created from Qomon's fields, with its
+  copy already SENT. There is no "refresh donor from Qomon" any more.
+- Copies go to the party space. A contact imported from a riding space
+  carries that space's contact id (there is no space column) and is not
+  copied unless edited; editing one sends the copy to the party space under
+  that id, as edits did before #159, and fails if the party space has no
+  such contact.
 
 Every contact has a `contributorId`: the `Contributor ID` on EO filings
 (RTD, ALL, S2P2, DC-1A) and receipts, at most 10 alphanumeric characters.
@@ -228,12 +256,13 @@ refuses anything but digits, and a trigger refuses any later change
 Contributions carry no id of their own; filings and receipts read it from
 the contact.
 
-The import sweep and the "refresh donor from Qomon" action write contacts
-through the same module (`mirrorQomonContact`), so every contact change has a
-`Contact` change-log entry: the sweep's with no actor, the others with the
-user's. A contact edit re-runs validation on that contributor's active
-contributions. `GET /contacts/settings` tells the web form which mode it is
-in. Adding and editing contributors needs the `contact.manage` permission.
+Every contact change, including the import sweep's and the Qomon link,
+has a `Contact` change-log entry: the sweep's with no actor, the others
+with the user's (or none for a retry after a sweep). A contact edit re-runs
+validation on that contributor's active contributions.
+`GET /contacts/settings` tells the web form whether a copy will be sent.
+Adding and editing contributors, and resending copies, needs the
+`contact.manage` permission.
 
 ## Card payments (virtual terminal)
 

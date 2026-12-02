@@ -14,10 +14,9 @@ test.describe('Issue Tax Receipt: delivery', () => {
     await page.goto('/contributors');
     const emmaRow = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Email Emma' }) });
     await expect(emmaRow.getByRole('cell', { name: 'email.emma@g4.fixture.test' })).toBeVisible();
-    await expect(emmaRow.getByRole('cell', { name: 'This tool' })).toBeVisible();
     await page.getByRole('link', { name: 'Email Emma' }).click();
     await expect(page.getByText('Email: email.emma@g4.fixture.test')).toBeVisible();
-    await expect(page.getByText('Qomon contact: none (kept in this tool)')).toBeVisible();
+    await expect(page.getByText('Qomon contact: none yet')).toBeVisible();
 
     // 2. Click 'Edit contributor', read the Email field, then click Cancel. Do NOT save.
     await page.getByRole('button', { name: 'Edit contributor' }).click();

@@ -365,9 +365,13 @@ export interface ContactAddress {
   country: string;
 }
 
-/** Where a new contributor is created (D13): in Qomon first when a Qomon
- *  space is configured, otherwise in the tool. */
-export type ContactSource = 'qomon' | 'tool';
+/** Qomon's read-only copy of a contributor (#159): Cedar saves first, then
+ *  copies to Qomon when it is enabled. */
+export interface QomonCopyStatus {
+  state: 'PENDING' | 'SENT' | 'FAILED';
+  lastError: string | null;
+  sentAt: string | null;
+}
 
 export interface ContactRecord {
   id: string;
@@ -380,16 +384,17 @@ export interface ContactRecord {
   contributorId: string;
   address: ContactAddress | null;
   formattedAddress: FormattedAddress | null;
+  /** the Qomon contact holding this contributor's copy */
   qomonContactId: string | null;
-  source: ContactSource;
-  lastSyncedAt: string | null;
+  /** null for a contributor imported from Qomon before copies were tracked */
+  qomonCopy: QomonCopyStatus | null;
   mergedIntoId: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface ContactDetail extends ContactRecord {
-  /** false for a Qomon contact while Qomon is not configured here */
+  /** false once merged into another contributor */
   editable: boolean;
   contributions: Array<{
     id: string;
@@ -1187,11 +1192,6 @@ export const api = {
       succeeded: number;
       failed: number;
     }>('/contributions/bulk-edit', { method: 'POST', body: JSON.stringify(input) }),
-  refreshContributionContact: (id: string) =>
-    request<{ outcome: 'refreshed' | 'not-linked' | 'not-found-in-qomon' }>(
-      `/contributions/${id}/refresh-contact`,
-      { method: 'POST' },
-    ),
   editContributionMetadata: (id: string, input: MetadataEditInput) =>
     request<unknown>(`/contributions/${id}/metadata`, {
       method: 'PATCH',
@@ -1233,7 +1233,15 @@ export const api = {
     params.set('limit', String(q.limit ?? 100));
     return request<{ data: ContactHit[] }>(`/contacts?${params.toString()}`);
   },
-  contactSettings: () => request<{ source: ContactSource }>('/contacts/settings'),
+  contactSettings: () => request<{ qomonEnabled: boolean }>('/contacts/settings'),
+  sendContactQomonCopy: (id: string) => request<ContactRecord>(`/contacts/${id}/qomon-copy`, { method: 'POST' }),
+  qomonCopyBacklog: () =>
+    request<{ qomonEnabled: boolean; pending: number; failed: number }>('/contacts/qomon-copy'),
+  sendPendingQomonCopies: () =>
+    request<{ attempted: number; sent: number; failed: number; failures: Array<{ contactId: string; contributorId: string; name: string; error: string }> }>(
+      '/contacts/qomon-copy/send',
+      { method: 'POST' },
+    ),
   cardPaymentConfig: () => request<CardPaymentConfig>('/card-payments/config'),
   cardPaymentOptions: (contactId: string) => request<ChargeOptions>(`/contacts/${contactId}/card-payment-options`),
   startCardPayment: (input: { contactId: string; optionKey: string; amountCents: number; frequency: 'ONE_TIME' | 'MONTHLY' }) =>

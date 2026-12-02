@@ -2,7 +2,7 @@
 
 ## Application Overview
 
-Covers EO checklist rows 20-23 (unique contributor id, name, address, and Individual type). Qomon is off in e2e, so contributors added in the tool are tool-owned (Kept in "This tool") and editable. Group 1 to 3 fixtures carry a Qomon contact id and are shown read-only. Group 4 fixtures (e.g. Email Emma, period 9503) are read only here. Every edit targets a contributor the scenario creates with a unique suffix. Use `const sfx = Date.now().toString(36)`. Sign in with `signIn(page, 'admin')` (admin has Add and edit contributors and can record payments; 'filer' sees no Add/Edit buttons). Contributor ids are plain numbers assigned from a shared counter starting at 10000000 (10000041, 10000042...), so never assert a literal number; assert /^\d{8,10}$/ and compare two ids. Dialogs: submit buttons stay [disabled] until required fields are valid and a reason is entered, so negative checks assert `toBeDisabled()` and never click. Address is all-or-nothing: street, city, province, postal code, and country together, or all blank (street number optional). Validation message: "Fill in the street, city, province, postal code, and country, or leave the address blank." Payments: every payment these scenarios record sets Received on to 2025-03-15 and the Contribution block's Period to '2025 General Election' (period 64, window 2025-01-27 to 2025-05-28, used by no fixture), so they never land in the 2026 Annual space other sections assert on and raise no A1 work item.
+Covers EO checklist rows 20-23 (unique contributor id, name, address, and Individual type). Cedar is the system of record (#159): every contributor is kept and edited here, Qomon only gets a read-only copy, and Qomon is off in e2e, so a contributor added here shows the badge "Waiting to copy to Qomon". Group 1 to 3 fixtures carry a Qomon contact id; they are editable too, but these scenarios only read them. Group 4 fixtures (e.g. Email Emma, period 9503) are read only here. Every edit targets a contributor the scenario creates with a unique suffix. Use `const sfx = Date.now().toString(36)`. Sign in with `signIn(page, 'admin')` (admin has Add and edit contributors and can record payments; 'filer' sees no Add/Edit buttons). Contributor ids are plain numbers assigned from a shared counter starting at 10000000 (10000041, 10000042...), so never assert a literal number; assert /^\d{8,10}$/ and compare two ids. Dialogs: submit buttons stay [disabled] until required fields are valid and a reason is entered, so negative checks assert `toBeDisabled()` and never click. Address is all-or-nothing: street, city, province, postal code, and country together, or all blank (street number optional). Validation message: "Fill in the street, city, province, postal code, and country, or leave the address blank." Payments: every payment these scenarios record sets Received on to 2025-03-15 and the Contribution block's Period to '2025 General Election' (period 64, window 2025-01-27 to 2025-05-28, used by no fixture), so they never land in the 2026 Annual space other sections assert on and raise no A1 work item.
 
 ## Test Scenarios
 
@@ -15,14 +15,14 @@ Covers EO checklist rows 20-23 (unique contributor id, name, address, and Indivi
 **File:** `tests/eo/contributors/row-20-contributor-id-display.spec.ts`
 
 **Steps:**
-  1. Mutates: nothing (reads fixtures Baseline Donor and Email Emma only). Sign in as admin. Go to /contributors. Click the link 'Baseline Donor' (row shows Kept in 'Qomon').
+  1. Mutates: nothing (reads fixtures Baseline Donor and Email Emma only). Sign in as admin. Go to /contributors. Click the link 'Baseline Donor'.
     - expect: Heading 'Baseline Donor' is shown
     - expect: Text 'Qomon contact: 800001' is shown, and 'Contributor id: ' followed by 8 to 10 digits (the tool's own number, not the Qomon contact id; assert regex /^Contributor id: \d{8,10}$/)
-    - expect: Banner 'This is a Qomon contact and Qomon is not connected here, so it cannot be edited in this tool.' is shown
-    - expect: No 'Edit contributor' button exists on the page (read-only assertion allowed for Group 1-3 fixtures)
-  2. Go to /contributors and click the link 'Email Emma' (Kept in 'This tool'). Do not edit.
+    - expect: The note starting 'This record is kept here; Qomon holds a read-only copy' is shown
+    - expect: An 'Edit contributor' button is shown (a Qomon-linked contributor is edited in Cedar like any other); do not click it
+  2. Go to /contributors and click the link 'Email Emma'. Do not edit.
     - expect: 'Contributor id: ' followed by 8 to 10 digits (assert regex /^Contributor id: \d{8,10}$/)
-    - expect: 'Qomon contact: none (kept in this tool)'
+    - expect: 'Qomon contact: none yet'
 
 #### 1.2. Row 20: Contributor id is system-assigned, differs between two contributors added back to back, and cannot be edited
 
@@ -35,7 +35,7 @@ Covers EO checklist rows 20-23 (unique contributor id, name, address, and Indivi
   2. Fill First name 'Ida', Last name 'Unique<sfx>A', Reason 'E2E row 20 first contributor'. Leave email and address blank (valid). Click 'Add contributor' once it is enabled.
     - expect: Browser navigates to /contributors/<id> with heading 'Ida Unique<sfx>A'
     - expect: 'Contributor id: T<n>' is shown; record the value as idA
-    - expect: 'Qomon contact: none (kept in this tool)'
+    - expect: 'Qomon contact: none yet'
     - expect: 'Address' line is absent or shows no address; Change history shows 'Show 1 change'
   3. Go back to /contributors, click 'Add a contributor' again, fill First name 'Ida', Last name 'Unique<sfx>B', Reason 'E2E row 20 second contributor', click 'Add contributor'.
     - expect: New record shows 'Contributor id: T<m>' and m differs from idA (it is the next number up, but assert only inequality)
@@ -65,7 +65,7 @@ Covers EO checklist rows 20-23 (unique contributor id, name, address, and Indivi
   5. Fill First name 'Ada', Last name 'Lovelace-<sfx>', Email 'ada.<sfx>@example.test', Reason 'New donor added at event'. Leave address blank. Click 'Add contributor' once enabled.
     - expect: Navigates to /contributors/<id>, heading 'Ada Lovelace-<sfx>'
     - expect: 'First name: Ada' and 'Last name: Lovelace-<sfx>' shown on separate lines
-    - expect: 'Kept in' badge 'This tool'; 'Email: ada.<sfx>@example.test'
+    - expect: Badge 'Waiting to copy to Qomon'; 'Email: ada.<sfx>@example.test'
   6. Click 'Edit contributor'. Change First name to 'Augusta'. Snapshot with Reason empty.
     - expect: Save changes is [disabled] until a reason is entered
   7. Enter Reason 'Corrected first name spelling', confirm Save changes is enabled, click it. Then click 'Show 2 changes' (button text becomes 'Hide' after expanding).
@@ -73,7 +73,7 @@ Covers EO checklist rows 20-23 (unique contributor id, name, address, and Indivi
     - expect: Change history table (columns At, By, Reason, Changes) has a row with By 'Receipt Administrator', Reason 'Corrected first name spelling', and Changes listing 'firstName'; clicking the row opens a dialog whose 'firstName' row has Before 'Ada' and After 'Augusta'
     - expect: A second row with Reason 'New donor added at event' and Changes 'Created'
   8. Go to /contributors and type '<sfx>' in the Search box (needs two or more letters).
-    - expect: Table shows one row 'Augusta Lovelace-<sfx>' with Kept in 'This tool'
+    - expect: Table shows one row 'Augusta Lovelace-<sfx>'
 
 #### 1.4. Row 21: Add a new contributor from the New payment form records the name
 

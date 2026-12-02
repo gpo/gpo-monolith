@@ -2,7 +2,7 @@ import { QomonNotFoundError, QomonTransportError } from '@gpo/qomon-client';
 import { InMemoryQomon } from '@gpo/qomon-client/fake';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_QOMON_API_BASE } from '../qomon/settings.js';
-import { resetDb, seedBaseline, testPrisma } from '../test/db.js';
+import { fixtureContact, resetDb, seedBaseline, testPrisma } from '../test/db.js';
 import { executeSweepTarget, SweepExecutionError } from './execute-target.js';
 
 const prisma = testPrisma();
@@ -69,6 +69,21 @@ describe('worker-safe sweep target execution', () => {
       code: 'QOMON_DISABLED',
     });
     expect(buildQomon).toHaveBeenCalledTimes(2);
+  });
+
+  it('after a party sweep, sends the contributor copies still waiting for Qomon (#159)', async () => {
+    const qomon = new InMemoryQomon();
+    await configureParty();
+    const waiting = await fixtureContact(prisma, {
+      data: { name: 'Wanda Waiting', firstName: 'Wanda', lastName: 'Waiting', email: 'wanda@example.org' },
+    });
+    const result = await executeSweepTarget({ prisma, buildQomon: () => qomon }, party);
+    expect(result.qomonCopy).toEqual({ attempted: 1, sent: 1, failed: 0 });
+    const linked = await prisma.contact.findUniqueOrThrow({ where: { id: waiting.id } });
+    expect(await qomon.getContact(Number(linked.qomonContactId))).toMatchObject({ surname: 'Waiting' });
+    expect(await prisma.contactQomonCopy.findUnique({ where: { contactId: waiting.id } })).toMatchObject({
+      state: 'SENT',
+    });
   });
 
   it('uses current riding keys and base URL overrides while isolating cursors', async () => {

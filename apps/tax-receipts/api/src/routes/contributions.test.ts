@@ -100,8 +100,8 @@ describe('PATCH /contributions/:id/metadata (ticket 1.2)', () => {
     return login.cookies[0]!;
   }
 
-  it('POST refresh-contact returns 501 when no Qomon client is configured (contacts stay Qomon-owned)', async () => {
-    app = await buildApp({ prisma, sessionSecret: SECRET });
+  it('has no route that reads a donor back from Qomon (#159)', async () => {
+    app = await buildApp({ prisma, sessionSecret: SECRET, qomon: new InMemoryQomon() });
     await app.ready();
     const cookie = await loginCookie();
     const res = await app.inject({
@@ -109,24 +109,7 @@ describe('PATCH /contributions/:id/metadata (ticket 1.2)', () => {
       url: `/contributions/${contributionId}/refresh-contact`,
       cookies: { [cookie.name]: cookie.value },
     });
-    expect(res.statusCode).toBe(501);
-  });
-
-  it('POST refresh-contact refreshes the donor from Qomon when configured', async () => {
-    const qomon = new InMemoryQomon();
-    qomon.seedContact({ id: 1, firstname: 'Dana', surname: 'Donor', mail: 'new@example.org' });
-    app = await buildApp({ prisma, sessionSecret: SECRET, qomon });
-    await app.ready();
-    const cookie = await loginCookie();
-    const res = await app.inject({
-      method: 'POST',
-      url: `/contributions/${contributionId}/refresh-contact`,
-      cookies: { [cookie.name]: cookie.value },
-    });
-    expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ outcome: 'refreshed' });
-    const contact = await prisma.contact.findFirstOrThrow({ where: { qomonContactId: 1n } });
-    expect(contact.email).toBe('new@example.org');
+    expect(res.statusCode).toBe(404);
   });
 
   it('rejects an edit from a role with no update permission', async () => {
