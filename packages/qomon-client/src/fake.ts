@@ -1,10 +1,12 @@
-import type {
-  BundlePatch,
-  CreateBundleInput,
-  ListBundlesParams,
-  ListPage,
-  QomonApi,
-  TransactionCoreFields,
+import {
+  contactSearchConditions,
+  type BundlePatch,
+  type ContactSearchCriteria,
+  type CreateBundleInput,
+  type ListBundlesParams,
+  type ListPage,
+  type QomonApi,
+  type TransactionCoreFields,
 } from './api.js';
 import {
   QomonAuthError,
@@ -325,5 +327,22 @@ export class InMemoryQomon implements QomonApi {
       });
     }
     return structuredClone(c);
+  }
+
+  async findContacts(criteria: ContactSearchCriteria): Promise<QomonContact[]> {
+    this.tick();
+    contactSearchConditions(criteria); // same refusal as the real client
+    const eq = (a: string | null | undefined, b: string | undefined) =>
+      b === undefined || (a ?? '').trim().toLowerCase() === b.trim().toLowerCase();
+    return [...this.contacts.values()]
+      .filter(
+        (c) =>
+          eq(c.mail, criteria.mail) &&
+          eq(c.firstname, criteria.firstname) &&
+          eq(c.surname, criteria.surname) &&
+          eq(c.address?.postalcode, criteria.postalcode),
+      )
+      .slice(0, 50)
+      .map((c) => structuredClone(c));
   }
 }

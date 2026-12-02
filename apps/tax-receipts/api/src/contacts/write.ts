@@ -1,28 +1,24 @@
-import type { QomonApi, QomonContact } from '@gpo/qomon-client';
+import type { QomonContact } from '@gpo/qomon-client';
 import { withChangeLog } from '../changelog/write.js';
 import { runValidationForContribution } from '../validation/run.js';
 import type { Contact, Prisma, PrismaClient } from '../generated/prisma/index.js';
 import { addressFrom } from './address.js';
+import { copyContactToQomon, markQomonCopyPending, markQomonCopySent, type QomonCopyApi } from './qomon-copy.js';
 
 /**
- * The one write path for contributors (D13; EO evaluation rows 19 to 22).
+ * The one write path for contributors (EO evaluation rows 19 to 22).
  * `contact` is a guarded table (invariant 5), so every insert and update,
  * whatever started it, runs inside `withChangeLog` and leaves a `Contact`
  * change-log entry with the actor, reason, before, and after.
  *
- * Who owns a contact depends on whether a Qomon space is configured:
- *
- *  - **No Qomon** (`qomon` absent): the tool owns its contacts. Adding one
- *    inserts a row with no Qomon link; editing one updates the row.
- *  - **Qomon configured**: Qomon owns them. Adding one creates it in Qomon
- *    first and mirrors what Qomon then holds; editing a Qomon-linked contact
- *    writes the changed fields to Qomon first and mirrors the result. If
- *    Qomon refuses, nothing is written here.
- *
- * Two edge cases follow from that. A Qomon-linked contact cannot be edited
- * while Qomon is not configured (the next refresh would undo the edit), and
- * a contact with no Qomon link (made before Qomon was configured, or a
- * fixture) stays tool-owned and is edited locally either way.
+ * Cedar is the system of record for contributors (#159). Adding or editing
+ * one saves it here first, whether or not Qomon is enabled or reachable, and
+ * marks its Qomon copy PENDING in the same transaction. When Qomon is
+ * enabled the copy is then sent straight away (`qomon-copy.ts`); a failure
+ * there is recorded on the copy and retried later, and never undoes the
+ * save. Nothing read from Qomon changes a Cedar contributor: the import
+ * sweep only creates a contributor it has never seen, or links one Cedar
+ * already holds (`importQomonContact`).
  */
 
 export class ContactNotFoundError extends Error {
@@ -38,14 +34,6 @@ export class ContactWriteError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'ContactWriteError';
-  }
-}
-
-export class ContactOwnedByQomonError extends Error {
-  readonly statusCode = 409;
-  constructor(name: string) {
-    super(`${name} is a Qomon contact and Qomon is not configured here, so it cannot be edited in the tool; edit it in Qomon`);
-    this.name = 'ContactOwnedByQomonError';
   }
 }
 
@@ -86,15 +74,11 @@ export interface ContactInput {
 
 export interface ContactWriteDeps {
   prisma: PrismaClient;
-  /** the party Qomon space; absent means contacts are tool-owned */
-  qomon?: Pick<QomonApi, 'createContact' | 'updateContact' | 'getContact'>;
-}
-
-export type ContactSource = 'qomon' | 'tool';
-
-/** Where a new contact will be created, for the form to say so up front. */
-export function contactSource(deps: Pick<ContactWriteDeps, 'qomon'>): ContactSource {
-  return deps.qomon ? 'qomon' : 'tool';
+  /** the party Qomon space, to copy the saved contributor to; absent while
+   *  Qomon is off, when the copy waits as PENDING */
+  qomon?: QomonCopyApi;
+  /** test hook: leave the copy PENDING instead of sending it now */
+  deferQomonCopy?: boolean;
 }
 
 /** The local columns for a contact as Qomon holds it. */
@@ -156,17 +140,6 @@ function localFields(input: ContactInput) {
   };
 }
 
-/** The input as Qomon fields. A null address is left out rather than sent
- *  as null: clearing a Qomon address from here is not supported. */
-function qomonFields(input: Partial<ContactInput>): Partial<QomonContact> {
-  const out: Partial<QomonContact> = {};
-  if (input.firstName !== undefined) out.firstname = input.firstName;
-  if (input.lastName !== undefined) out.surname = input.lastName;
-  if (input.email !== undefined) out.mail = input.email;
-  if (input.address) out.address = { ...input.address };
-  return out;
-}
-
 /** The current contact as a `ContactInput`, to diff an edit against. */
 function asInput(contact: Contact): ContactInput {
   const a = addressFrom(contact.addresses);
@@ -222,7 +195,7 @@ async function findLikelyDuplicates(prisma: PrismaClient, contact: ContactInput)
 }
 
 /** Add a contributor (row 21 and 22). Checks for a likely duplicate first
- *  (data-model §5: B4 runs before the Qomon create), unless the caller has
+ *  (rule B4 runs before anything is saved), unless the caller has
  *  confirmed this is a different person. */
 export async function createContact(
   deps: ContactWriteDeps,
@@ -236,18 +209,14 @@ export async function createContact(
     if (matches.length > 0) throw new PossibleDuplicateContactError(matches);
   }
 
-  if (deps.qomon) {
-    // Qomon first: if it refuses, nothing is written here
-    const { id } = await deps.qomon.createContact(qomonFields(contact));
-    const fetched = await deps.qomon.getContact(id);
-    return mirrorQomonContact(deps.prisma, { ...actor, qomonContactId: id, fetched });
-  }
-
-  return withChangeLog(deps.prisma, actor, async (ctx) => {
-    const created = await ctx.tx.contact.create({ data: localFields(contact) });
-    await ctx.log({ subjectType: 'Contact', subjectId: created.id, after: created });
-    return created;
+  // Cedar first: the contributor is saved whether or not Qomon answers
+  const created = await withChangeLog(deps.prisma, actor, async (ctx) => {
+    const row = await ctx.tx.contact.create({ data: localFields(contact) });
+    await ctx.log({ subjectType: 'Contact', subjectId: row.id, after: row });
+    await markQomonCopyPending(ctx.tx, row.id);
+    return row;
   });
+  return sendQomonCopy(deps, created, input.actorUserId);
 }
 
 /** Edit a contributor's name, email, or address. Re-runs validation on their
@@ -266,53 +235,88 @@ export async function updateContact(
   if (Object.keys(changes).length === 0) throw new ContactWriteError('nothing to change');
   const actor = { userId: input.actorUserId, reason: input.reason };
 
-  let updated: Contact;
-  if (current.qomonContactId !== null) {
-    if (!deps.qomon) throw new ContactOwnedByQomonError(current.name);
-    if (changes.address === null) {
-      throw new ContactWriteError("a Qomon contact's address cannot be removed from the tool; correct it instead");
-    }
-    // only the fields this edit changed, so a stale local copy never
-    // overwrites something changed in Qomon since the last refresh
-    const qomonContactId = Number(current.qomonContactId);
-    const fetched = await deps.qomon.updateContact(qomonContactId, qomonFields(changes));
-    updated = await mirrorQomonContact(deps.prisma, { ...actor, qomonContactId, fetched });
-  } else {
-    updated = await withChangeLog(deps.prisma, actor, async (ctx) => {
-      const row = await ctx.tx.contact.update({ where: { id: current.id }, data: localFields(next) });
-      await ctx.log({ subjectType: 'Contact', subjectId: row.id, before: current, after: row });
-      return row;
-    });
-  }
+  // Cedar first, whether or not the contributor has a Qomon copy
+  const updated = await withChangeLog(deps.prisma, actor, async (ctx) => {
+    const row = await ctx.tx.contact.update({ where: { id: current.id }, data: localFields(next) });
+    await ctx.log({ subjectType: 'Contact', subjectId: row.id, before: current, after: row });
+    await markQomonCopyPending(ctx.tx, row.id);
+    return row;
+  });
 
   await revalidateContact(deps.prisma, updated.id);
-  return updated;
+  return sendQomonCopy(deps, updated, input.actorUserId);
+}
+
+/** Send the saved contributor's copy to Qomon when Qomon is enabled. A
+ *  failure is recorded on the copy, never thrown: the save stands. */
+async function sendQomonCopy(deps: ContactWriteDeps, contact: Contact, actorUserId: string): Promise<Contact> {
+  if (!deps.qomon || deps.deferQomonCopy) return contact;
+  const outcome = await copyContactToQomon(deps.prisma, deps.qomon, contact.id, actorUserId);
+  // a new link changed the row; return it as stored
+  return outcome.linked ? deps.prisma.contact.findUniqueOrThrow({ where: { id: contact.id } }) : contact;
 }
 
 /**
- * Store a contact as Qomon holds it, creating the local row the first time
- * and overwriting it after that. Used by the import sweep (a system actor),
- * the "refresh donor from Qomon" action, and the two Qomon-first writes
- * above, so a contact that changed by any of those routes has its entry.
+ * A contributor the import sweep met on a Qomon transaction, as a Cedar
+ * contact id. Qomon is an import source here, never an owner:
+ *
+ *  - already linked: that contributor, unchanged (whatever Qomon now holds);
+ *  - not linked, but Cedar holds one unmerged contributor with no Qomon link
+ *    and the same email and surname: linked to it, unchanged, and its copy
+ *    marked PENDING so Qomon gets Cedar's values;
+ *  - otherwise: a new Cedar contributor created from what Qomon holds, whose
+ *    copy is already SENT.
+ *
+ * Change-logged with no actor (`system`), like the payment it arrives with.
  */
-export async function mirrorQomonContact(
+export async function importQomonContact(
   prisma: PrismaClient,
-  input: {
-    userId: string | null;
-    reason: string;
-    qomonContactId: number;
-    fetched: QomonContact;
-  },
+  input: { reason: string; qomonContactId: number; fetch: () => Promise<QomonContact> },
 ): Promise<Contact> {
   const qomonContactId = BigInt(input.qomonContactId);
-  const fields = { ...contactFieldsFromQomon(input.fetched, input.qomonContactId), lastSyncedAt: new Date() };
-  return withChangeLog(prisma, { userId: input.userId, reason: input.reason }, async (ctx) => {
-    const before = await ctx.tx.contact.findUnique({ where: { qomonContactId } });
-    const after = before
-      ? await ctx.tx.contact.update({ where: { id: before.id }, data: fields })
-      : await ctx.tx.contact.create({ data: { qomonContactId, ...fields } });
-    await ctx.log({ subjectType: 'Contact', subjectId: after.id, before: before ?? undefined, after });
-    return after;
+  const existing = await prisma.contact.findUnique({ where: { qomonContactId } });
+  if (existing) return existing;
+
+  const fetched = await input.fetch();
+  const fields = contactFieldsFromQomon(fetched, input.qomonContactId);
+  const mail = fetched.mail?.trim();
+  const surname = fetched.surname?.trim();
+  const match =
+    mail && surname
+      ? await prisma.contact.findFirst({
+          where: {
+            qomonContactId: null,
+            mergedIntoId: null,
+            email: { equals: mail, mode: 'insensitive' },
+            lastName: { equals: surname, mode: 'insensitive' },
+          },
+          orderBy: { createdAt: 'asc' },
+        })
+      : null;
+
+  if (match) {
+    return withChangeLog(
+      prisma,
+      { userId: null, reason: `import sweep: Qomon contact ${input.qomonContactId} matched an existing contributor` },
+      async (ctx) => {
+        const after = await ctx.tx.contact.update({ where: { id: match.id }, data: { qomonContactId } });
+        await ctx.log({
+          subjectType: 'Contact',
+          subjectId: match.id,
+          before: { qomonContactId: null },
+          after: { qomonContactId: String(qomonContactId) },
+        });
+        await markQomonCopyPending(ctx.tx, match.id);
+        return after;
+      },
+    );
+  }
+
+  return withChangeLog(prisma, { userId: null, reason: input.reason }, async (ctx) => {
+    const created = await ctx.tx.contact.create({ data: { qomonContactId, ...fields, lastSyncedAt: new Date() } });
+    await ctx.log({ subjectType: 'Contact', subjectId: created.id, after: created });
+    await markQomonCopySent(ctx.tx, created.id);
+    return created;
   });
 }
 

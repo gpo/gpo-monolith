@@ -234,7 +234,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     buildQomon: opts.buildQomon,
     buildRidingQomon: opts.buildRidingQomon,
   });
-  await app.register(contributionRoutes, { qomon });
+  await app.register(contributionRoutes);
   await app.register(contactRoutes, { qomon });
   await app.register(paymentRoutes);
   await app.register(cardPaymentRoutes, {

@@ -4,6 +4,7 @@ import {
   QomonPollChangeFeed,
   type QomonApi,
 } from '@gpo/qomon-client';
+import { copyPendingContactsToQomon } from '../contacts/qomon-copy.js';
 import type { PrismaClient } from '../generated/prisma/index.js';
 import {
   DEFAULT_QOMON_API_BASE,
@@ -46,11 +47,16 @@ export interface ExecuteSweepTargetDeps {
   }) => QomonApi;
 }
 
+export interface ExecuteSweepResult extends MirrorSweepResult {
+  /** party sweeps only: contributor copies retried after the import */
+  qomonCopy?: { attempted: number; sent: number; failed: number };
+}
+
 /** Resolve current target configuration and execute without an HTTP or worker lifecycle. */
 export async function executeSweepTarget(
   deps: ExecuteSweepTargetDeps,
   input: { target: SweepTarget; mode: 'incremental' | 'full' },
-): Promise<MirrorSweepResult> {
+): Promise<ExecuteSweepResult> {
   const { prisma } = deps;
   const build =
     deps.buildQomon ??
@@ -131,8 +137,16 @@ export async function executeSweepTarget(
       },
       { mode: input.mode },
     );
+    // party space: retry the contributor copies still waiting (#159). Counts
+    // only, so no Qomon error text reaches the stored run result.
+    let qomonCopy: ExecuteSweepResult['qomonCopy'];
+    if (input.target.kind === 'party') {
+      const copied = await copyPendingContactsToQomon(prisma, qomon);
+      qomonCopy = { attempted: copied.attempted, sent: copied.sent, failed: copied.failed };
+    }
     return {
       ...result,
+      ...(qomonCopy ? { qomonCopy } : {}),
       contactFetchFailures: result.contactFetchFailures.map((failure) => ({
         ...failure,
         message: secrets.reduce(

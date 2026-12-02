@@ -16,10 +16,12 @@ const OFF = {
 
 let calls: Array<{ url: string; method?: string; body?: string }> = [];
 let settings: { status: number; body: unknown } = { status: 200, body: OFF };
+let backlog = { qomonEnabled: false, pending: 0, failed: 0 };
 
 beforeEach(() => {
   calls = [];
   settings = { status: 200, body: OFF };
+  backlog = { qomonEnabled: false, pending: 0, failed: 0 };
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -30,6 +32,15 @@ beforeEach(() => {
         if (init?.method === 'PUT') return jsonResponse({ ...OFF, enabled: true, apiKeySet: true });
         return jsonResponse(settings.body, settings.status);
       }
+      if (u.endsWith('/contacts/qomon-copy/send') && init?.method === 'POST') {
+        return jsonResponse({
+          attempted: 3,
+          sent: 2,
+          failed: 1,
+          failures: [{ contactId: 'c1', contributorId: '10000001', name: 'Ada Lovelace', error: 'timeout' }],
+        });
+      }
+      if (u.endsWith('/contacts/qomon-copy')) return jsonResponse(backlog);
       return jsonResponse({ error: 'not found' }, 404);
     }),
   );
@@ -73,4 +84,20 @@ test('tells anyone but a system administrator that the settings are theirs', asy
   settings = { status: 403, body: { error: 'sysadmin only' } };
   renderPage();
   expect(await screen.findByText(/Only a system administrator/)).toBeInTheDocument();
+});
+
+test('shows contributor copies waiting for Qomon and sends them on request', async () => {
+  settings = { status: 200, body: { ...OFF, enabled: true, apiKeySet: true } };
+  backlog = { qomonEnabled: true, pending: 2, failed: 1 };
+  renderPage();
+  expect(await screen.findByText(/2 waiting to be copied to Qomon, 1 whose last copy failed/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Send waiting copies now' }));
+  expect(await screen.findByText(/Sent 2 of 3\. Ada Lovelace \(10000001\): timeout\./)).toBeInTheDocument();
+});
+
+test('says copies wait while Qomon is off', async () => {
+  backlog = { qomonEnabled: false, pending: 4, failed: 0 };
+  renderPage();
+  expect(await screen.findByText(/They are sent once Qomon is enabled/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Send waiting copies now' })).toBeNull();
 });

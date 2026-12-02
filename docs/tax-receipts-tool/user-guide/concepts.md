@@ -27,8 +27,8 @@ never more.
 
 **Contributor (contact, donor).** The person who gave. Ontario accepts
 political contributions from individuals only, so every contributor's type
-is *Individual*. Contact records belong to Qomon when Qomon is connected;
-see [Contributors](contributors.md).
+is *Individual*. The tool is the system of record for contributors, and
+Qomon holds a read-only copy; see [Contributors](contributors.md).
 
 **Eligible amount.** The contribution amount minus any non-deductible
 portion (for example, the value of a dinner at a fundraising event). Only
@@ -150,9 +150,9 @@ as the law requires the party to be able to do. See
 
 ## Systems around the tool
 
-**Qomon.** The GPO's CRM, where online donations happen and contact records
-live. The tool imports new transactions from Qomon and, when connected,
-writes contact changes back to it.
+**Qomon.** The GPO's CRM, where online donations happen. The tool imports
+new transactions from Qomon and, when connected, sends it a read-only copy
+of every contributor.
 
 **Elections Ontario (EO).** The regulator. Receives RTD filings, the annual
 ALL and S2P2 reports (through each entity's return), and amendment forms

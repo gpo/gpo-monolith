@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Checkbox, Group, Modal, NativeSelect, Stack, Text, TextInput, Textarea } from '@mantine/core';
-import { api, ApiError, type ContactAddress, type ContactRecord, type ContactSource } from '../api.js';
+import { api, ApiError, type ContactAddress, type ContactRecord } from '../api.js';
 
 /**
  * Add or edit a contributor (D13; EO evaluation rows 21 to 23). The same form
@@ -66,12 +66,11 @@ function addressFrom(f: FormState): ContactAddress | null | 'incomplete' {
   };
 }
 
-/** Only Qomon-backed contributors need a note; tool-only ones say nothing. */
-export function ownershipNote(mode: 'create' | 'edit', source: ContactSource): string | null {
-  if (source !== 'qomon') return null;
-  return mode === 'create'
-    ? 'This contributor will be created in Qomon first, then copied here.'
-    : 'This is a Qomon contact: your changes are written to Qomon first, then copied here.';
+/** What happens to Qomon's copy when this form is saved (#159). */
+export function qomonCopyNote(qomonEnabled: boolean): string {
+  return qomonEnabled
+    ? 'Saved here first, then copied to Qomon. If Qomon cannot be reached, the change is still saved and the copy is retried.'
+    : 'Saved here. Qomon is off, so its copy will be sent once Qomon is enabled.';
 }
 
 export function ContactFormModal({
@@ -118,8 +117,6 @@ export function ContactFormModal({
     },
   });
 
-  const mode = contact ? 'edit' : 'create';
-  const source: ContactSource | undefined = contact ? contact.source : settings.data?.source;
 
   return (
     <Modal opened onClose={onClose} title={contact ? `Edit ${contact.name}` : 'Add a contributor'} size="lg">
@@ -177,10 +174,10 @@ export function ContactFormModal({
             value={form.reason}
             onChange={set('reason')}
           />
-          {source && ownershipNote(mode, source) && (
-            <Alert color="blue" variant="light">
-              {ownershipNote(mode, source)}
-            </Alert>
+          {settings.data && (
+            <Text size="xs" c="dimmed">
+              {qomonCopyNote(settings.data.qomonEnabled)}
+            </Text>
           )}
           {save.isError && <Alert color="red">{save.error.message}</Alert>}
           {!contact && save.error instanceof ApiError && save.error.status === 409 && (

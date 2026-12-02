@@ -45,13 +45,13 @@ describe('Qomon settings (Admin > Qomon)', () => {
     return app.inject({ method, url, cookies: { [cookie.name]: cookie.value }, ...(payload ? { payload } : {}) });
   }
 
-  it('is off on a fresh database: contributors are tool-owned and no client is built', async () => {
+  it('is off on a fresh database: no contributor copies go out and no client is built', async () => {
     expect((await call('GET', '/admin/qomon-settings', SYSADMIN)).json()).toMatchObject({
       enabled: false,
       apiKeySet: false,
       apiBase: 'https://incoming.qomon.app',
     });
-    expect((await call('GET', '/contacts/settings', ADMIN)).json()).toEqual({ source: 'tool' });
+    expect((await call('GET', '/contacts/settings', ADMIN)).json()).toEqual({ qomonEnabled: false });
     expect(built).toEqual([]);
   });
 
@@ -78,7 +78,7 @@ describe('Qomon settings (Admin > Qomon)', () => {
     expect(saved.json()).toMatchObject({ enabled: true, apiKeySet: true, apiBase: 'https://staging.qomon.example' });
     expect(saved.body).not.toContain('secret-key-123');
 
-    expect((await call('GET', '/contacts/settings', ADMIN)).json()).toEqual({ source: 'qomon' });
+    expect((await call('GET', '/contacts/settings', ADMIN)).json()).toEqual({ qomonEnabled: true });
     expect(built).toEqual([{ apiKey: 'secret-key-123', apiBase: 'https://staging.qomon.example' }]);
 
     const entries = await prisma.changeLogEntry.findMany({ where: { subjectType: 'QomonSettings' } });
@@ -90,7 +90,7 @@ describe('Qomon settings (Admin > Qomon)', () => {
     // disabling keeps the key on file, and contributors go back to the tool
     const off = await call('PUT', '/admin/qomon-settings', SYSADMIN, { enabled: false, reason: 'pause the sync' });
     expect(off.json()).toMatchObject({ enabled: false, apiKeySet: true });
-    expect((await call('GET', '/contacts/settings', ADMIN)).json()).toEqual({ source: 'tool' });
+    expect((await call('GET', '/contacts/settings', ADMIN)).json()).toEqual({ qomonEnabled: false });
   });
 
   it('builds the client once and rebuilds it only when the key changes', async () => {

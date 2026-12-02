@@ -47,7 +47,7 @@ test.describe('Contributors', () => {
     await expect(page).toHaveURL(/\/contributors\/[^/]+$/);
     await expect(page.getByRole('heading', { name: `Ida ${lastA}` })).toBeVisible();
     const idA = await readContributorId(page);
-    await expect(page.getByText('Qomon contact: none (kept in this tool)')).toBeVisible();
+    await expect(page.getByText('Qomon contact: none yet')).toBeVisible();
     await expect(page.getByText(/^Address: none on file/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Show 1 change' })).toBeVisible();
 

@@ -129,5 +129,16 @@ export function runQomonContractSuite(
       });
       expect(typeof created.id).toBe('number');
     });
+
+    it('finds a contact by exact email and surname', async () => {
+      const h = await setup();
+      const surname = `Find-${Date.now()}`;
+      const mail = `find-${Date.now()}@example.org`;
+      const { id } = await h.api.createContact({ firstname: 'Contract', surname, mail });
+      const found = await h.api.findContacts({ mail, surname });
+      expect(found.map((c) => c.id)).toContain(id);
+      const none = await h.api.findContacts({ mail: `nobody-${Date.now()}@example.org` });
+      expect(none).toEqual([]);
+    });
   });
 }
