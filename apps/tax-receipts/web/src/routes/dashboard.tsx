@@ -43,9 +43,41 @@ export function DashboardPage() {
   const ridingName = (ridingNumber: number): string =>
     ridings.data?.data.find((r) => r.ridingNumber === ridingNumber)?.name ?? `Riding ${ridingNumber}`;
 
+  // every association (annual periods) or every campaign (elections) in one
+  // report, for users who can see every riding (#189)
+  const showManyRidingReports = showReports && (me.data?.allRidings ?? false);
+
   return (
     <Stack gap="lg">
       <Title order={2}>Spaces</Title>
+
+      {showManyRidingReports && periods.data && periods.data.data.length > 0 && (
+        <Card withBorder>
+          <Stack gap="xs">
+            <Text fw={600}>Reports covering every riding</Text>
+            <Text size="sm" c="dimmed">
+              One Tax Receipt Summary and one Over $200 report for every constituency association in an annual
+              period, or every campaign in an election.
+            </Text>
+            <Group gap="xs">
+              {periods.data.data.map((p) => {
+                const entityKind = p.kind === 'ANNUAL' ? 'CA' : 'CAMPAIGN';
+                return (
+                  <Link
+                    key={p.id}
+                    to="/spaces/$periodId/$entityKind/entity-reports"
+                    params={{ periodId: String(p.id), entityKind }}
+                  >
+                    <Button size="xs" variant="light">
+                      {p.name}: every {entityKind === 'CA' ? 'association' : 'campaign'}
+                    </Button>
+                  </Link>
+                );
+              })}
+            </Group>
+          </Stack>
+        </Card>
+      )}
 
       {spaces.isLoading ? (
         <Loader />

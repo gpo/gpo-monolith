@@ -16,14 +16,18 @@ import {
 } from '@mantine/core';
 import { api, ApiError, type EntityKindKey, type EntityReportDrift, type EntityReportSummaryRow } from '../api.js';
 import { PageHeader } from '../components/PageHeader.js';
-import { entityKindLabel, leadershipLabelNote } from '../entity-kind.js';
-import { defaultPoliticalEntityLabel } from './contribution-detail.js';
+import { entityKindLabel } from '../entity-kind.js';
 
 /**
  * Entity reports (ticket 4.5, screens.md screen 10), per space: generate
  * ALL/S2P2, see the REP4/REP6 export gate's result, and — the "dirty flag
  * with the diff view" screens.md asks for — exactly which rendered fields
  * changed since a report was generated (rule E5).
+ *
+ * A CA or CAMPAIGN space with no riding is every association (or every
+ * campaign) in the period: one file covering every riding (#189), offered to
+ * users who can see every riding. Each row names its own entity from the
+ * recipient-name registry (`GPO` for the party); nothing is typed.
  *
  * Combined (all-entities) generation, the AR-1 attachments bundle, and
  * ReconciliationMark UI are out of scope here — see PHASE-4-NOTES.md.
@@ -35,7 +39,15 @@ interface EntityReportsParams {
   ridingNumber: number | null;
 }
 
+/** A CA or CAMPAIGN space with no riding covers every riding (#189). */
+export function coversEveryRiding(entityKind: string, ridingNumber: number | null): boolean {
+  return ridingNumber === null && (entityKind === 'CA' || entityKind === 'CAMPAIGN');
+}
+
 function spaceLabel({ periodId, ridingNumber, entityKind }: EntityReportsParams): string {
+  if (coversEveryRiding(entityKind, ridingNumber)) {
+    return `Period ${periodId} · ${entityKind === 'CA' ? 'Every constituency association' : 'Every campaign'} (all ridings)`;
+  }
   return `Period ${periodId} · ${ridingNumber !== null ? `Riding ${ridingNumber} · ` : ''}${entityKindLabel(entityKind)}`;
 }
 
@@ -125,15 +137,11 @@ export function EntityReportsPage(params: EntityReportsParams) {
   });
 
   const [kind, setKind] = useState<'ALL' | 'S2P2'>('ALL');
-  const [politicalEntityLabel, setPoliticalEntityLabel] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [genError, setGenError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  // EO's Political_Entity column takes the party abbreviation (10 characters
-  // at most), unlike the full name printed on receipts.
-  const defaultReportLabel = entityKind === 'PARTY' ? 'GPO' : defaultPoliticalEntityLabel(entityKind);
-  const effectiveLabel = (politicalEntityLabel ?? defaultReportLabel).trim();
+  const manyRidings = coversEveryRiding(entityKind, ridingNumber);
 
   const generate = useMutation({
     mutationFn: () =>
@@ -141,7 +149,6 @@ export function EntityReportsPage(params: EntityReportsParams) {
         kind,
         entityKind: entityKind as EntityKindKey,
         ridingNumber,
-        politicalEntityLabel: effectiveLabel,
         reason,
       }),
     onSuccess: () => {
@@ -159,7 +166,8 @@ export function EntityReportsPage(params: EntityReportsParams) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['entity-reports', periodId] }),
   });
 
-  const canGenerate = me.data?.can.generateEntityReports ?? false;
+  // a report covering every riding holds every riding's contributors (#189)
+  const canGenerate = (me.data?.can.generateEntityReports ?? false) && (!manyRidings || (me.data?.allRidings ?? false));
   const canShare = me.data?.can.shareEntityReports ?? false;
 
   return (
@@ -170,8 +178,11 @@ export function EntityReportsPage(params: EntityReportsParams) {
       <Card withBorder>
         <Stack gap="sm" maw={480}>
           <Text fw={600}>Generate a report</Text>
-          {!canGenerate && (
+          {me.data && !me.data.can.generateEntityReports && (
             <Alert color="yellow">Only the party CFO, a designate, bookkeeper, or filer may generate reports.</Alert>
+          )}
+          {me.data && me.data.can.generateEntityReports && manyRidings && !me.data.allRidings && (
+            <Alert color="yellow">Only a user who can see every riding may generate a report covering every riding.</Alert>
           )}
           <NativeSelect
             label="Report"
@@ -182,13 +193,11 @@ export function EntityReportsPage(params: EntityReportsParams) {
             value={kind}
             onChange={(e) => setKind(e.currentTarget.value as 'ALL' | 'S2P2')}
           />
-          <TextInput
-            label="Political entity label (as it should print on the file)"
-            placeholder="e.g. GPO, or Ajax 001 for a riding"
-            description={leadershipLabelNote(entityKind)}
-            value={politicalEntityLabel ?? defaultReportLabel}
-            onChange={(e) => setPoliticalEntityLabel(e.currentTarget.value)}
-          />
+          <Text size="sm" c="dimmed">
+            Each row names its own entity, as GPO files it with EO: GPO for the party, the association&apos;s or
+            campaign&apos;s legal name from Admin &gt; Recipient names, or the leadership contestant&apos;s name.
+            Dates are MMDDYYYY.
+          </Text>
           <TextInput
             label="Reason for generating (required)"
             placeholder="e.g. period-end filing"
@@ -200,7 +209,7 @@ export function EntityReportsPage(params: EntityReportsParams) {
             <Button
               onClick={() => generate.mutate()}
               loading={generate.isPending}
-              disabled={!canGenerate || reason.trim().length < 3 || effectiveLabel.length === 0}
+              disabled={!canGenerate || reason.trim().length < 3}
             >
               Generate
             </Button>

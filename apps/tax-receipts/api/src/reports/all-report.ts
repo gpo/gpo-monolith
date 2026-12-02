@@ -11,9 +11,8 @@ import { withChangeLog } from '../changelog/write.js';
 import type { Prisma, PrismaClient } from '../generated/prisma/index.js';
 import {
   loadReportReceipts,
-  withLeadershipContestantLabel,
+  registryLabelResolver,
   type EntityReportIncludedSet,
-  type PoliticalEntityLabelResolver,
   type ReportScope,
 } from './load-receipts.js';
 
@@ -21,9 +20,12 @@ import {
  * ALL report generator (ticket 4.1): screens.md screen 10's per-entity file,
  * plus the combined all-entities file EO also expects (eo-reporting.md §2).
  * One generator serves both: omit `entityKind`/`ridingNumber` for the
- * combined file, supply them for one entity's own file. Column mapping and
+ * combined file, supply them for one entity's own file, or an entity kind
+ * with `ridingNumber: null` for every association or every campaign (#189).
+ * Each row's Political_Entity comes from the registry
+ * (`registryLabelResolver`), never typed. Column mapping and
  * derivations live in `@gpo/tax-receipts-core`'s `all-report.ts`
- * (pure/testable); this module is just the political-entity label wiring and
+ * (pure/testable); this module is just the label lookup and
  * the artifact + EntityReport write on top of `load-receipts.ts`'s shared
  * fetch (also used by S2P2, ticket 4.2 — REP2 needs both reports to agree on
  * what's included).
@@ -48,14 +50,6 @@ export interface GenerateAllReportDeps {
 export interface GenerateAllReportInput extends ReportScope {
   actorUserId: string;
   reason: string;
-  /** Resolves a space's EO-facing display name (e.g. "084 Parry Sound
-   *  Muskoka", "047 - Campaign to Elect Aislinn Clancy - 2025"). No entity-
-   *  name registry exists in the schema yet — the same gap ticket 3.1/3.12
-   *  already flagged for `politicalEntityLabel` on issuance — so this is
-   *  caller-supplied rather than guessed on a document filed with a
-   *  regulator. Called once per distinct (ridingNumber, entityKind) pair the
-   *  scope's receipts actually carry. */
-  politicalEntityLabel: PoliticalEntityLabelResolver;
 }
 
 export interface GeneratedAllReport {
@@ -75,7 +69,8 @@ export async function generateAllReport(
   const { prisma } = deps;
   const { rows: loaded, receivable } = await loadReportReceipts(prisma, input);
 
-  const labelFor = withLeadershipContestantLabel(input.politicalEntityLabel);
+  // each row names its own entity from the registry, nothing typed (#189)
+  const labelFor = await registryLabelResolver(prisma, input.periodId, loaded);
   const rows = loaded.map((row) => {
     const source: AllReportSourceRow = {
       receiptNumber: row.receiptNumber,

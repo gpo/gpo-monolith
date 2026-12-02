@@ -58,15 +58,6 @@ function remainingEligibleCents(detail: ContributionDetail): number {
   return Math.max(0, eligible - issued);
 }
 
-/** The entity reports' starting Political_Entity label. Receipts no longer
- *  take a typed label: their recipient comes from the contribution (#185). */
-export function defaultPoliticalEntityLabel(entityKind: string): string {
-  if (entityKind === 'PARTY') return 'Green Party of Ontario';
-  // printed from the contestant registry instead (receiptEntityLabel in the api)
-  if (entityKind === 'LEADERSHIP') return 'Leadership contestant (name from the record)';
-  return '';
-}
-
 function dateOnly(iso: string): string {
   return new Date(iso).toLocaleDateString();
 }
