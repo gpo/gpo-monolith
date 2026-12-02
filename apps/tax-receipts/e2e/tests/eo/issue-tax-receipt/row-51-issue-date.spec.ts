@@ -26,9 +26,9 @@ test.describe('Issue Tax Receipt: issuance and receipt contents', () => {
     await signOut(page);
 
     await signIn(page, 'cfo');
-    const before = new Date().toISOString().slice(0, 10);
+    const before = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto' }).format(new Date());
     await issueSpace(page, periodId, { reason: `E2E issue ${sfx}` });
-    const after = new Date().toISOString().slice(0, 10);
+    const after = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto' }).format(new Date());
     await expect(page.getByText('1 issued, 0 failed.')).toBeVisible();
 
     const row = page.getByRole('row').filter({ has: page.getByText(/^GPO-00\d{6}$/) });
@@ -37,7 +37,7 @@ test.describe('Issue Tax Receipt: issuance and receipt contents', () => {
     expect(response.status()).toBe(200);
     const text = await pdfTextFromBuffer(await response.body());
 
-    // Text contains 'Issue Date: ' followed by a date equal to before or after (UTC).
+    // Text contains 'Issue Date: ' followed by a date equal to before or after (Ontario calendar day).
     const match = /Issue Date: (\d{4}-\d{2}-\d{2})/.exec(text);
     expect(match).not.toBeNull();
     const printed = match![1]!;

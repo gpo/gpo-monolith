@@ -1,3 +1,4 @@
+import { etIsoDate } from '@gpo/tax-receipts-core';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -117,7 +118,7 @@ describe('Notice of Cancellation (#187)', () => {
       'Amount of contribution $125.00',
       'Form of contribution Monetary',
       'Date contribution accepted 2026-03-01',
-      `Date receipt issued ${receipt.issueDate.toISOString().slice(0, 10)}`,
+      `Date receipt issued ${etIsoDate(receipt.issueDate)}`,
       // the reason, with every category listed
       ...Object.values(CANCELLATION_REASON_LABELS),
       'Explanation The contributor gave more than the annual limit to this association.',

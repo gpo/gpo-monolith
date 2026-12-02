@@ -17,6 +17,7 @@
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
     "db:seed:fixtures": "tsx --env-file=.env prisma/seed-fixtures.ts",
     "db:seed:demo": "tsx --env-file=.env prisma/seed-demo.ts",
+    "db:seed:samples": "tsx --env-file=.env prisma/seed-eo-samples.ts",
     "worker": "node dist/sweeps/worker.js",
     "worker:dev": "tsx --env-file=.env src/sweeps/worker.ts"
   },
