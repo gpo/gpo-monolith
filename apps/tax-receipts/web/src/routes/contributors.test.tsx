@@ -210,16 +210,24 @@ test('offers no edit for a Qomon contact while Qomon is not connected', async ()
   expect(screen.queryByRole('button', { name: 'Edit contributor' })).toBeNull();
 });
 
-test('offers Add a payment for the contributor to someone who can enter payments', async () => {
+test('offers Record payment for the contributor to someone who can enter payments', async () => {
   renderAt('/contributors/ct1');
-  expect(await screen.findByRole('link', { name: 'Add a payment' })).toHaveAttribute('href', '/payments/new?contactId=ct1');
+  expect(await screen.findByRole('link', { name: 'Record payment' })).toHaveAttribute('href', '/payments/new?contactId=ct1');
 });
 
-test('hides Add a payment from someone who cannot enter payments', async () => {
-  me = { ...ME, can: { ...ME.can, enterPayments: false } };
+test('shows each payment button only to users with its permission', async () => {
+  me = { ...ME, can: { ...ME.can, enterPayments: false, chargeCards: true } };
+  renderAt('/contributors/ct1');
+  expect(await screen.findByRole('button', { name: 'Make payment' })).toBeTruthy();
+  expect(screen.queryByRole('link', { name: 'Record payment' })).toBeNull();
+});
+
+test('hides both payment buttons from someone who can do neither', async () => {
+  me = { ...ME, can: { ...ME.can, enterPayments: false, chargeCards: false } };
   renderAt('/contributors/ct1');
   expect(await screen.findByText('Contributor type: Individual')).toBeTruthy();
-  expect(screen.queryByRole('link', { name: 'Add a payment' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Record payment' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Make payment' })).toBeNull();
 });
 
 test('hides add and edit from a user without contact.manage', async () => {

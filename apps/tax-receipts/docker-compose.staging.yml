@@ -77,6 +77,13 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
+      # Card payments: off unless set; staging holds Stripe test-mode keys
+      # only, and a live key is refused while this stays 'false'.
+      CARD_PROCESSOR: ${CARD_PROCESSOR:-off}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_LIVE_ALLOWED: 'false'
     volumes:
       - artifacts:/data
     depends_on:

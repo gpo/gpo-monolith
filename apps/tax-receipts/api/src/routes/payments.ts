@@ -184,7 +184,8 @@ export async function paymentRoutes(app: FastifyInstance): Promise<void> {
       });
       if (!payment) return reply.code(404).send({ error: `no payment ${request.params.id}` });
       const attributed = payment.contributions
-        .filter((c) => c.status === 'ACTIVE')
+        // a card payment's pending contribution holds its share too
+        .filter((c) => c.status === 'ACTIVE' || c.status === 'PENDING')
         .reduce((sum, c) => sum + c.amountCents, 0);
       return reply.send({
         id: payment.id,

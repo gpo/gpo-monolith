@@ -30,6 +30,7 @@ export type AppAction =
   | 'file' // submit an RTD filing / EO form
   | 'reconcile'
   | 'share' // send an entity report to a CFO
+  | 'charge' // take a card payment through Stripe (virtual terminal)
   | 'administer'; // users, periods, limits, kill switch
 
 export type AppSubject =
@@ -48,7 +49,8 @@ export type AppSubject =
   | 'ContributionLimit'
   | 'User'
   | 'IssuanceKillSwitch'
-  | 'Riding';
+  | 'Riding'
+  | 'StripeRecord';
 
 export type AppAbility = MongoAbility<[AppAction, AppSubject]>;
 
@@ -62,7 +64,7 @@ export interface AbilityUser {
 }
 
 export function defineAbilitiesFor(user: AbilityUser): AppAbility {
-  const { can, build } = new AbilityBuilder<AppAbility>(createMongoAbility);
+  const { can, cannot, build } = new AbilityBuilder<AppAbility>(createMongoAbility);
 
   // Everyone authenticated can read the operational surface. Entity reports
   // are not part of it: reading them is a permission (`entityReport.read`),
@@ -80,6 +82,13 @@ export function defineAbilitiesFor(user: AbilityUser): AppAbility {
   for (const key of user.permissions) {
     // a key the catalogue no longer has grants nothing
     if (isPermissionKey(key)) PERMISSIONS[key].grant(can);
+  }
+
+  // Raw Stripe records are for a small group (#183): reading every record
+  // (`records.readAll`) does not reach them, only their own permission or
+  // full system access does.
+  if (!user.permissions.includes('stripeRecords.read') && !user.permissions.includes('system.manage')) {
+    cannot('read', 'StripeRecord');
   }
 
   // A DC-1 designate may issue and correct receipts on the CFO's authority

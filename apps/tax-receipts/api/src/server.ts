@@ -4,6 +4,8 @@ import { getPrisma } from './db.js';
 import { startEmailDispatcher } from './delivery/dispatcher.js';
 import { buildEmailProvider } from './delivery/provider-factory.js';
 import { loadEnv } from './env.js';
+import { buildCardProcessor } from './card-payments/processor-factory.js';
+import { startStuckPaymentSweeper } from './card-payments/service.js';
 
 /** Under Kubernetes' default 30 second termination grace period, so a stuck
  *  close still ends in a clean exit rather than a SIGKILL. */
@@ -15,6 +17,7 @@ async function main(): Promise<void> {
   const queueEnv = queueEnvironment();
   const sweepQueue = await openSweepQueue(queueEnv.DATABASE_URL);
   const emailProvider = buildEmailProvider(env);
+  const cardProcessor = buildCardProcessor(env);
   const emailDispatch = {
     ratePerSecond: env.EMAIL_RATE_PER_SECOND,
     dailyLimit: env.EMAIL_DAILY_LIMIT ?? null,
@@ -32,6 +35,7 @@ async function main(): Promise<void> {
     emailDispatch,
     emailLiveSendingAllowed: env.EMAIL_LIVE_SENDING_ALLOWED,
     publicWebUrl: env.PUBLIC_WEB_URL,
+    cardProcessor,
   });
 
   app.addHook('onClose', () => sweepQueue.stop());
@@ -47,6 +51,11 @@ async function main(): Promise<void> {
     { ...emailDispatch, intervalMs: env.EMAIL_DISPATCH_INTERVAL_MS },
   );
   app.addHook('onClose', () => dispatcher.stop());
+
+  if (cardProcessor) {
+    const sweeper = startStuckPaymentSweeper({ prisma, processor: cardProcessor, log: app.log });
+    app.addHook('onClose', () => sweeper.stop());
+  }
 
   // Node runs as PID 1 in the container, where SIGTERM is ignored unless the
   // process handles it. Close Fastify (in-flight requests finish, then the

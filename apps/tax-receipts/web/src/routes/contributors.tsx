@@ -4,6 +4,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { Alert, Badge, Button, Card, Group, Loader, Stack, Table, Text, TextInput } from '@mantine/core';
 import { api, type ContactSource, type FormattedAddress } from '../api.js';
 import { ChangeHistoryCard, ChangeHistoryTable } from '../components/change-history.js';
+import { CardPaymentModal } from '../components/card-payment-modal.js';
 import { ContactFormModal, ownershipNote } from '../components/contact-form-modal.js';
 import { ContributorContributions } from '../components/contributor-contributions.js';
 import { PageHeader } from '../components/PageHeader.js';
@@ -118,6 +119,7 @@ export function ContributorDetailPage({ id }: { id: string }) {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const detail = useQuery({ queryKey: ['contact', id], queryFn: () => api.getContact(id) });
   const [editing, setEditing] = useState(false);
+  const [charging, setCharging] = useState(false);
 
   if (detail.isLoading) return <Loader />;
   if (detail.isError || !detail.data) return <Text c="red">Contributor not found.</Text>;
@@ -128,10 +130,17 @@ export function ContributorDetailPage({ id }: { id: string }) {
       <Group justify="space-between" align="flex-end">
         <PageHeader title={c.name} backTo="/contributors" backLabel="Back to contributors" />
         <Group gap="sm">
+          {/* Record payment: money already received, such as a cheque.
+              Make payment: charge a card through Stripe (#183). */}
           {me.data?.can.enterPayments && !c.mergedIntoId && (
             <Link to="/payments/new" search={{ contactId: c.id }}>
-              <Button variant="light">Add a payment</Button>
+              <Button variant="light">Record payment</Button>
             </Link>
+          )}
+          {me.data?.can.chargeCards && !c.mergedIntoId && (
+            <Button variant="light" onClick={() => setCharging(true)}>
+              Make payment
+            </Button>
           )}
           {me.data?.can.editContacts && c.editable && !c.mergedIntoId && (
             <Button onClick={() => setEditing(true)}>Edit contributor</Button>
@@ -196,6 +205,7 @@ export function ContributorDetailPage({ id }: { id: string }) {
       </ChangeHistoryCard>
 
       {editing && <ContactFormModal contact={c} onClose={() => setEditing(false)} />}
+      {charging && <CardPaymentModal contact={c} onClose={() => setCharging(false)} />}
     </Stack>
   );
 }

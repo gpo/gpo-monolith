@@ -83,7 +83,7 @@ export function attributeBucket(c: ContributionForLimits): Bucket | null {
 
 /** The grouping key for a bucket: party/leadership aggregate to one number,
  *  the riding-scoped buckets aggregate per riding. */
-function groupKeyFor(bucket: Bucket, ridingNumber: number | null): string {
+export function limitGroupKey(bucket: Bucket, ridingNumber: number | null): string {
   switch (bucket) {
     case 'PARTY':
     case 'LEADERSHIP':
@@ -128,7 +128,7 @@ export function evaluateLimits(input: EvaluateLimitsInput): LimitEvaluation {
     const bucket = attributeBucket(c);
     if (!bucket) continue;
     if (!limitByBucket.has(bucket)) continue; // no configured limit -> not checked
-    const key = groupKeyFor(bucket, c.ridingNumber);
+    const key = limitGroupKey(bucket, c.ridingNumber);
     const g = groups.get(key) ?? {
       bucket,
       ridingNumber: c.ridingNumber,
@@ -158,4 +158,62 @@ export function evaluateLimits(input: EvaluateLimitsInput): LimitEvaluation {
 
   results.sort((a, b) => a.groupKey.localeCompare(b.groupKey));
   return { year, results, overLimit: results.some((r) => r.overLimit) };
+}
+
+export interface RoomTarget {
+  entityKind: ContributionForLimits['entityKind'];
+  ridingNumber: number | null;
+}
+
+export interface ContributionRoom {
+  bucket: Bucket;
+  /** same identity as {@link BucketResult.groupKey} */
+  groupKey: string;
+  /** null when no limit is configured for this bucket and year (unchecked) */
+  limitCents: number | null;
+  /** what the donor has already given toward this group this year */
+  givenCents: number;
+  /** `max(0, limit - given)`, or null when no limit is configured */
+  roomCents: number | null;
+}
+
+/**
+ * How much more a donor can give to one entity this year (the virtual
+ * terminal's cap, #183). Groups contributions exactly as {@link evaluateLimits}
+ * does, so the room shown before a payment agrees with what rule B2 checks
+ * after it. Pass only one donor's contributions, already filtered to the
+ * statuses that count (the terminal counts pending ones too).
+ */
+export function contributionRoom(input: {
+  year: number;
+  limits: readonly ContributionLimitRow[];
+  contributions: readonly ContributionForLimits[];
+  target: RoomTarget;
+}): ContributionRoom | null {
+  const bucket = attributeBucket({
+    id: '',
+    amountCents: 0,
+    goodsServices: false,
+    entityKind: input.target.entityKind,
+    ridingNumber: input.target.ridingNumber,
+    year: input.year,
+    candidateSelf: false,
+  });
+  if (!bucket) return null;
+  const groupKey = limitGroupKey(bucket, input.target.ridingNumber);
+  const limit = input.limits.find((l) => l.year === input.year && l.bucket === bucket);
+  let givenCents = 0;
+  for (const c of input.contributions) {
+    if (c.year !== input.year) continue;
+    const b = attributeBucket(c);
+    if (b && limitGroupKey(b, c.ridingNumber) === groupKey) givenCents += c.amountCents;
+  }
+  const limitCents = limit ? limit.amountCents : null;
+  return {
+    bucket,
+    groupKey,
+    limitCents,
+    givenCents,
+    roomCents: limitCents === null ? null : Math.max(0, limitCents - givenCents),
+  };
 }

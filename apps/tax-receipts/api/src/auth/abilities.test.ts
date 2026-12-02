@@ -62,12 +62,12 @@ function legacyAbilities(role: string): AppAbility {
 }
 
 const ACTIONS: AppAction[] = [
-  'manage', 'read', 'create', 'update', 'issue', 'correct', 'file', 'reconcile', 'share', 'administer',
+  'manage', 'read', 'create', 'update', 'issue', 'correct', 'file', 'reconcile', 'share', 'administer', 'charge',
 ];
 const SUBJECTS: AppSubject[] = [
   'all', 'Contribution', 'Contact', 'Payment', 'ContributionMetadata', 'Receipt', 'WorkItem', 'RtdFiling',
   'EntityReport', 'EOForm', 'ReconciliationMark', 'Period', 'ContributionLimit', 'User',
-  'IssuanceKillSwitch', 'Riding',
+  'IssuanceKillSwitch', 'Riding', 'StripeRecord',
 ];
 
 /**
@@ -90,6 +90,17 @@ const ALLOWED_GAINS = new Set([
   // are sent reports but held no read-all
   'organizer:read:EntityReport',
   'cfo:read:EntityReport',
+  // deliberate: taking card payments (#183) is a function the legacy switch
+  // predates, given to the two head office roles that enter payments and to
+  // the new riding volunteer role
+  'party_cfo:charge:Payment',
+  'administrator:charge:Payment',
+  'riding_volunteer:charge:Payment',
+  // deliberate loss: raw Stripe records are outside "read all records"
+  'party_cfo:read:StripeRecord',
+  'bookkeeper:read:StripeRecord',
+  'filer:read:StripeRecord',
+  'process_owner:read:StripeRecord',
 ]);
 
 const user = { id: 'u', isCfoDesignate: false, allRidings: true, ridingGrants: [] };
@@ -126,6 +137,28 @@ describe('built-in roles', () => {
   it('lock the system administrator role, which holds full access', () => {
     expect(LOCKED_ROLE_KEYS.has('sysadmin')).toBe(true);
     expect(BUILT_IN_ROLES.find((r) => r.key === 'sysadmin')?.permissions).toEqual(['system.manage']);
+  });
+});
+
+describe('card payments (#183)', () => {
+  it('a riding volunteer can charge cards and do nothing else that changes data', () => {
+    const role = BUILT_IN_ROLES.find((r) => r.key === 'riding_volunteer')!;
+    const ability = defineAbilitiesFor({ ...user, allRidings: false, ridingGrants: [42], permissions: role.permissions });
+    expect(ability.can('charge', 'Payment')).toBe(true);
+    expect(ability.can('create', 'Payment')).toBe(false);
+    expect(ability.can('create', 'Contact')).toBe(false);
+    expect(ability.can('read', 'StripeRecord')).toBe(false);
+  });
+
+  it('charging a card is separate from recording a payment', () => {
+    expect(defineAbilitiesFor({ ...user, permissions: ['payment.enter'] }).can('charge', 'Payment')).toBe(false);
+    expect(defineAbilitiesFor({ ...user, permissions: ['payment.charge'] }).can('create', 'Payment')).toBe(false);
+  });
+
+  it('read all records does not reach raw Stripe records; their own permission or full access does', () => {
+    expect(defineAbilitiesFor({ ...user, permissions: ['records.readAll'] }).can('read', 'StripeRecord')).toBe(false);
+    expect(defineAbilitiesFor({ ...user, permissions: ['stripeRecords.read'] }).can('read', 'StripeRecord')).toBe(true);
+    expect(defineAbilitiesFor({ ...user, permissions: ['system.manage'] }).can('read', 'StripeRecord')).toBe(true);
   });
 });
 
