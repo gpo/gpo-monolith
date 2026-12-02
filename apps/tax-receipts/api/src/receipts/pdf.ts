@@ -199,6 +199,13 @@ function drawTopDuplicateMark(page: PDFPage, font: PDFFont, height: number): voi
   });
 }
 
+/** Where each of the template's three portions (contributor, party, EO)
+ *  starts, measured down from the top of the page, and how tall each is.
+ *  Shared with anything that marks every portion, such as the cancelled
+ *  stamp (`corrections/cancellation-notice.ts`). */
+export const RECEIPT_PORTION_HEIGHT = 255;
+export const RECEIPT_PORTION_OFFSETS = [0, RECEIPT_PORTION_HEIGHT, RECEIPT_PORTION_HEIGHT * 2] as const;
+
 const ROW_RENDERERS: Record<ReceiptLayout, typeof drawRow> = {
   LEGACY: drawRow,
   CONTRIBUTOR_TYPE: drawRowWithContributorType,
@@ -229,7 +236,7 @@ export async function renderReceiptPdf(data: ReceiptPdfData): Promise<Buffer> {
   }
 
   const drawLayoutRow = ROW_RENDERERS[data.layout];
-  for (const position of [0, 255, 510]) {
+  for (const position of RECEIPT_PORTION_OFFSETS) {
     drawLayoutRow(position, copiedPage, font, data, width, height);
   }
   if (data.isCopy) drawTopDuplicateMark(copiedPage, font, height);

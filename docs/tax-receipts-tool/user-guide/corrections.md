@@ -60,7 +60,8 @@ Then:
 - Supersedes or refunds the contributions, and corrects the payment if
   asked.
 - Cancels every issued receipt covering them, storing a copy of the
-  original PDF watermarked "CANCELLED."
+  original PDF with "CANCELLED" stamped across each of its three portions
+  (contributor, party, and EO).
 - Issues replacements: the donor's own receipt is reissued carrying the
   contributions that did not change, and anything moved to another donor or
   entity gets its own new receipt. Each replacement says which receipt it
@@ -98,8 +99,8 @@ still be fixed); reissuing is not, since it issues a new number.
 ## After a correction
 
 - **Donor notices.** A cancelled receipt's row on the contribution shows
-  **Cancellation notice**, which opens the watermarked CANCELLED copy to
-  print and mail. With *Correct receipts* and an email address on file,
+  **Cancellation notice**, which opens the cancelled copy, stamped
+  CANCELLED on all three portions, to print and mail. With *Correct receipts* and an email address on file,
   **Email to donor** queues it through the email outbox with a letter you
   write (subject, letter, and reason); the row then shows the email's
   status. A notice is emailed once; if that email bounces or fails, the

@@ -4,12 +4,14 @@ import { renderCoverLetterEmail } from '../delivery/letters.js';
 import { LIVE_EMAIL_STATUSES, type EmailAttachmentRef } from '../delivery/outbox.js';
 import type { Prisma, PrismaClient } from '../generated/prisma/index.js';
 import { ReceiptNotFoundError } from '../receipts/errors.js';
+import { RECEIPT_PORTION_HEIGHT, RECEIPT_PORTION_OFFSETS } from '../receipts/pdf.js';
 
 /**
  * The donor's "cancelled copy" (corrections.md action 1: "queues the donor
  * notice with the cancelled copy, watermarked CANCELLED") — the same
  * treatment workflows.md's "Current" process already does by hand in Adobe.
- * Stamps every page of the already-rendered receipt PDF; does not touch the
+ * Stamps every portion of every page of the already-rendered receipt PDF
+ * (contributor, party, and EO), so no portion reads as live; does not touch the
  * original artifact (invariant 7 freezes `Receipt.pdfArtifactId` once set —
  * PHASE-3-NOTES ticket 3.3's own deviation 3 flagged that a correction needs
  * its own place for a new PDF, not a rewrite of the original).
@@ -23,20 +25,32 @@ export async function renderCancellationNoticePdf(originalPdfBytes: Buffer): Pro
   const pdfDoc = await PDFDocument.load(originalPdfBytes);
   const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const text = 'CANCELLED';
-  const size = 64;
+  const size = 48;
+  const angle = 25;
   const textWidth = font.widthOfTextAtSize(text, size);
+  const rad = (angle * Math.PI) / 180;
+  // pdf-lib rotates about the text's start point, so offset the start by
+  // half the rotated text to centre it on the portion.
+  const halfRun = { x: (textWidth / 2) * Math.cos(rad), y: (textWidth / 2) * Math.sin(rad) };
 
   for (const page of pdfDoc.getPages()) {
     const { width, height } = page.getSize();
-    page.drawText(text, {
-      x: width / 2 - textWidth / 2,
-      y: height / 2 - size / 2,
-      size,
-      font,
-      color: rgb(0.75, 0, 0),
-      opacity: 0.55,
-      rotate: degrees(35),
-    });
+    // The receipt page holds three portions (contributor, party, EO), each
+    // RECEIPT_PORTION_HEIGHT tall from the top (`receipts/pdf.ts`). Every
+    // portion is stamped, so none can pass for a live receipt (EO item 5.2,
+    // evaluation row 61).
+    for (const offset of RECEIPT_PORTION_OFFSETS) {
+      const centreY = height - offset - RECEIPT_PORTION_HEIGHT / 2;
+      page.drawText(text, {
+        x: width / 2 - halfRun.x,
+        y: centreY - halfRun.y - size / 3,
+        size,
+        font,
+        color: rgb(0.75, 0, 0),
+        opacity: 0.55,
+        rotate: degrees(angle),
+      });
+    }
   }
 
   return Buffer.from(await pdfDoc.save());
