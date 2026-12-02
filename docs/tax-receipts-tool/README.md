@@ -16,5 +16,7 @@ What stays here is public:
 - [`user-guide/`](user-guide/README.md): what the tool does and how to use
   it, area by area, for the people who use it.
 - [`architecture.md`](architecture.md): code layout and how to run it.
+- [`civicrm-import.md`](civicrm-import.md): bringing CiviCRM's contributors,
+  contributions, and receipts into Cedar at cutover.
 - [`ui-patterns.md`](ui-patterns.md): table, modal, and button conventions for
   the web app's list screens.

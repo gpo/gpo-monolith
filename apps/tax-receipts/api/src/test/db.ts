@@ -325,7 +325,7 @@ export async function issueReceipt(
     reason?: string;
     /** override the reserved number (to test invariant 3 rejections). */
     forceNumber?: string;
-    numberSource?: 'SEQUENCE' | 'FOREIGN';
+    numberSource?: 'SEQUENCE' | 'FOREIGN' | 'LEGACY';
     entityKind?: 'CA' | 'CAMPAIGN' | 'PARTY' | 'LEADERSHIP';
     ridingNumber?: number | null;
     status?: 'ISSUED' | 'CANCELLED' | 'VOID';

@@ -18,6 +18,7 @@
     "db:seed:fixtures": "tsx --env-file=.env prisma/seed-fixtures.ts",
     "db:seed:demo": "tsx --env-file=.env prisma/seed-demo.ts",
     "db:seed:samples": "tsx --env-file=.env prisma/seed-eo-samples.ts",
+    "import:civicrm": "tsx --env-file=.env src/legacy/cli.ts",
     "worker": "node dist/sweeps/worker.js",
     "worker:dev": "tsx --env-file=.env src/sweeps/worker.ts"
   },

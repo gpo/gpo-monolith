@@ -115,9 +115,9 @@ export async function reprintReceipt(deps: ArtifactStoreDeps, input: ReprintInpu
   });
   if (!receipt) throw new ReceiptNotFoundError(input.receiptId);
   if (!isLiveReceiptStatus(receipt.status)) throw new TerminalReceiptError(receipt.id, receipt.status);
-  if (receipt.numberSource === 'FOREIGN') {
+  if (receipt.numberSource !== 'SEQUENCE') {
     throw new ReprintNotAllowedError(
-      `receipt ${receipt.receiptNumber} was issued outside the tool (a foreign or EO-stock number); there is no PDF to reproduce`,
+      `receipt ${receipt.receiptNumber} was issued outside Cedar (a foreign, EO-stock, or CiviCRM number); there is no PDF to reproduce`,
     );
   }
   if (receipt.allocations.length === 0) {
