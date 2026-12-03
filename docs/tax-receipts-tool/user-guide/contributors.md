@@ -1,5 +1,5 @@
 ---
-last-reviewed: 2026-10-06
+last-reviewed: 2026-12-02
 review-interval-days: 60
 ---
 
@@ -56,30 +56,51 @@ A correction to a name or address does not change a receipt already issued:
 the receipt keeps the address it was printed with. To put the corrected
 details on a receipt, see [Corrections](corrections.md#receipt-actions).
 
-## Recording a payment from a contributor
+## Recording or taking a payment from a contributor
 
-On a contributor's page, **Add a payment** opens the payment form with that
-contributor already picked as the donor, and the contribution's entity,
-riding, and leadership contestant copied from their latest active
-contribution. Needs the *Enter payments* permission; it is not offered on a
-merged record. See
-[Recording a payment by hand](contributions-and-payments.md#recording-a-payment-by-hand).
+A contributor's page has two payment buttons at the top right. Each shows
+only to users with its permission, and neither is offered on a merged
+record.
 
-## Qomon and contributor records
+- **Record payment** is for money already received, such as a cheque. It
+  opens the payment form with that contributor already picked as the donor,
+  and the contribution's entity, riding, and leadership contestant copied
+  from their latest active contribution. Needs *Enter payments*. See
+  [Recording a payment by hand](contributions-and-payments.md#recording-a-payment-by-hand).
+- **Make payment** charges the donor's credit card through Stripe without
+  leaving the page. Needs *Take card payments*. See
+  [Taking a card payment](contributions-and-payments.md#taking-a-card-payment).
 
-Who owns a contact record depends on whether the tool is connected to
-Qomon:
+## Qomon's copy of a contributor
 
-- **Connected to Qomon.** Qomon is the home of contact records. A new
-  contributor is created in Qomon first and then copied into the tool. An
-  edit changes only the fields you changed in Qomon, then copies back what
-  Qomon holds. If Qomon refuses the change, nothing changes in the tool
-  either.
-- **Not connected.** The tool owns its contacts and edits them directly.
+This tool is the system of record for contributors. Qomon holds a
+read-only copy:
 
-A contact that came from Qomon cannot be edited while the connection is
-off. A contact created in the tool with no Qomon link can always be
-edited.
+- **Adding or editing** a contributor saves it here first, whether or not
+  Qomon is connected or reachable. When Qomon is connected, the tool then
+  sends Qomon a copy. If Qomon cannot be reached or refuses, the change is
+  still saved here and the copy is retried.
+- **Nothing in Qomon changes a contributor here.** A change made in Qomon
+  stays in Qomon; the next copy from this tool overwrites the name, email,
+  and address there. A field left blank here (no email, say) leaves Qomon's
+  value alone.
+- **No duplicates in Qomon.** Before creating a contributor in Qomon, the
+  tool looks for one Qomon already holds (same email and last name, or,
+  with no email, same first name, last name, and postal code) and updates
+  that one instead.
+- **Donations made in Qomon.** The import sweep adds a donor it has not
+  seen before as a new contributor here, or links them to the contributor
+  already on file with the same email and last name. After that, the record
+  here is the one that counts.
+
+Every contributor can be edited here, including ones that came from
+Qomon. The contributor's page shows where Qomon's copy stands: **Copied
+to Qomon**, **Waiting to copy to Qomon** (Qomon is off, or the copy has
+not gone yet), or **Qomon copy failed** with the reason. Someone with
+*Manage contributors* can use **Send to Qomon now** to retry a waiting or
+failed copy; otherwise it is retried after each Qomon sweep. Admin > Qomon
+shows how many copies are waiting (see
+[Administration](administration.md#qomon)).
 
 ## Duplicate records
 
@@ -87,3 +108,6 @@ If two records turn out to be the same person, merge them with the
 **merge** [correction](corrections.md#contribution-corrections). The merged
 record stops being offered as a donor, and its contributions move to the
 surviving record. When Qomon is connected, merge the contacts in Qomon too.
+If the tool reports that a Qomon contact "is already the copy of"
+another contributor, the two records are probably the same person: merge
+them.

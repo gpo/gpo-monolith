@@ -160,6 +160,8 @@ export async function sessionRoutes(app: FastifyInstance): Promise<void> {
         sendRtdFilings: request.ability.can('file', 'RtdFiling'),
         fileEOForms: request.ability.can('file', 'EOForm'),
         enterPayments: request.ability.can('create', 'Payment'),
+        chargeCards: request.ability.can('charge', 'Payment'),
+        readStripeRecords: request.ability.can('read', 'StripeRecord'),
         editContributions: request.ability.can('update', 'ContributionMetadata'),
         addContacts: request.ability.can('create', 'Contact'),
         editContacts: request.ability.can('update', 'Contact'),

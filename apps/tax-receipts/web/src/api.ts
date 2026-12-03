@@ -66,6 +66,10 @@ export interface Me {
     fileEOForms: boolean;
     /** enter payments, and fix how a manual payment was keyed */
     enterPayments: boolean;
+    /** take a card payment through Stripe (payment.charge, #183) */
+    chargeCards: boolean;
+    /** read raw Stripe responses and webhooks (stripeRecords.read) */
+    readStripeRecords: boolean;
     /** edit a contribution's details (contribution.edit) */
     editContributions: boolean;
     /** add contributors (contact.manage) */
@@ -373,9 +377,13 @@ export interface ContactAddress {
   country: string;
 }
 
-/** Where a new contributor is created (D13): in Qomon first when a Qomon
- *  space is configured, otherwise in the tool. */
-export type ContactSource = 'qomon' | 'tool';
+/** Qomon's read-only copy of a contributor (#159): Cedar saves first, then
+ *  copies to Qomon when it is enabled. */
+export interface QomonCopyStatus {
+  state: 'PENDING' | 'SENT' | 'FAILED';
+  lastError: string | null;
+  sentAt: string | null;
+}
 
 export interface ContactRecord {
   id: string;
@@ -388,16 +396,17 @@ export interface ContactRecord {
   contributorId: string;
   address: ContactAddress | null;
   formattedAddress: FormattedAddress | null;
+  /** the Qomon contact holding this contributor's copy */
   qomonContactId: string | null;
-  source: ContactSource;
-  lastSyncedAt: string | null;
+  /** null for a contributor imported from Qomon before copies were tracked */
+  qomonCopy: QomonCopyStatus | null;
   mergedIntoId: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface ContactDetail extends ContactRecord {
-  /** false for a Qomon contact while Qomon is not configured here */
+  /** false once merged into another contributor */
   editable: boolean;
   contributions: Array<{
     id: string;
@@ -702,7 +711,7 @@ export interface MarkPrintBatchMailedResult {
 
 export interface EmailLogRow {
   id: string;
-  purpose: 'RECEIPT' | 'PRECHECK' | 'CANCELLATION';
+  purpose: 'RECEIPT' | 'PRECHECK' | 'CANCELLATION' | 'PAYMENT_CONFIRMATION';
   status: string;
   statusDetail: string | null;
   simulated: boolean;
@@ -1148,6 +1157,79 @@ export interface SweepRun {
   error: string | null;
 }
 
+// ---- Card payments (virtual terminal, #183) ----
+
+export interface CardPaymentConfig {
+  enabled: boolean;
+  /** "live", "test", or "fake" (no Stripe; Stripe's test card ids work) */
+  mode: 'live' | 'test' | 'fake' | null;
+  publishableKey: string | null;
+}
+
+export interface RoomFigures {
+  bucket: string;
+  /** null when no limit is configured for the bucket this year */
+  limitCents: number | null;
+  givenCents: number;
+  roomCents: number | null;
+}
+
+export interface ChargeEntityOption {
+  key: string;
+  entityKind: EntityKindKey;
+  ridingNumber: number | null;
+  leadershipContestantId: string | null;
+  label: string;
+  periodId: number;
+  periodName: string;
+  monthlyAllowed: boolean;
+  room: RoomFigures | null;
+  monthlyCapCents: number | null;
+}
+
+export interface ChargeOptions {
+  contact: {
+    id: string;
+    name: string;
+    email: string | null;
+    contributorId: string;
+    formattedAddress: FormattedAddress | null;
+    mergedIntoId: string | null;
+  };
+  year: number;
+  options: ChargeEntityOption[];
+  summary: Array<{ label: string; room: RoomFigures | null }>;
+}
+
+export type CardPaymentStatus = 'PENDING' | 'SUCCEEDED' | 'DECLINED' | 'FAILED' | 'ABANDONED';
+
+export interface CardPaymentView {
+  id: string;
+  paymentId: string;
+  status: CardPaymentStatus;
+  frequency: 'ONE_TIME' | 'MONTHLY';
+  processorMode: string;
+  stripePaymentIntentId: string | null;
+  stripeChargeId: string | null;
+  cardholderName: string | null;
+  cardholderMismatch: boolean;
+  failureCode: string | null;
+  declineCode: string | null;
+  failureMessage: string | null;
+  fraud: boolean;
+  amountCents: number | null;
+  createdAt: string;
+  settledAt: string | null;
+}
+
+export interface CardFailure {
+  type: string;
+  code: string | null;
+  declineCode: string | null;
+  message: string;
+  fraud: boolean;
+}
+
 export const api = {
   queuePartySweep: () => request<SweepRun>('/admin/sweeps', {
     method: 'POST', body: JSON.stringify({ target: { kind: 'party' }, mode: 'incremental' }),
@@ -1188,11 +1270,6 @@ export const api = {
       succeeded: number;
       failed: number;
     }>('/contributions/bulk-edit', { method: 'POST', body: JSON.stringify(input) }),
-  refreshContributionContact: (id: string) =>
-    request<{ outcome: 'refreshed' | 'not-linked' | 'not-found-in-qomon' }>(
-      `/contributions/${id}/refresh-contact`,
-      { method: 'POST' },
-    ),
   editContributionMetadata: (id: string, input: MetadataEditInput) =>
     request<unknown>(`/contributions/${id}/metadata`, {
       method: 'PATCH',
@@ -1234,7 +1311,28 @@ export const api = {
     params.set('limit', String(q.limit ?? 100));
     return request<{ data: ContactHit[] }>(`/contacts?${params.toString()}`);
   },
-  contactSettings: () => request<{ source: ContactSource }>('/contacts/settings'),
+  contactSettings: () => request<{ qomonEnabled: boolean }>('/contacts/settings'),
+  sendContactQomonCopy: (id: string) => request<ContactRecord>(`/contacts/${id}/qomon-copy`, { method: 'POST' }),
+  qomonCopyBacklog: () =>
+    request<{ qomonEnabled: boolean; pending: number; failed: number }>('/contacts/qomon-copy'),
+  sendPendingQomonCopies: () =>
+    request<{ attempted: number; sent: number; failed: number; failures: Array<{ contactId: string; contributorId: string; name: string; error: string }> }>(
+      '/contacts/qomon-copy/send',
+      { method: 'POST' },
+    ),
+  cardPaymentConfig: () => request<CardPaymentConfig>('/card-payments/config'),
+  cardPaymentOptions: (contactId: string) => request<ChargeOptions>(`/contacts/${contactId}/card-payment-options`),
+  startCardPayment: (input: { contactId: string; optionKey: string; amountCents: number; frequency: 'ONE_TIME' | 'MONTHLY' }) =>
+    request<{ cardPayment: CardPaymentView; option: ChargeEntityOption }>('/card-payments', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  confirmCardPayment: (id: string, input: { paymentMethodId: string; cardholderName: string }) =>
+    request<{ cardPayment: CardPaymentView; failure: CardFailure | null }>(`/card-payments/${id}/confirm`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  getCardPayment: (id: string) => request<CardPaymentView>(`/card-payments/${id}`),
   getContact: (id: string) => request<ContactDetail>(`/contacts/${id}`),
   createContact: (input: NewContactInput) =>
     request<ContactRecord>('/contacts', { method: 'POST', body: JSON.stringify(input) }),

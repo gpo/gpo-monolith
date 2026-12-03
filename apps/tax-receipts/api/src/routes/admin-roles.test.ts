@@ -49,7 +49,7 @@ describe('roles and permissions (EO evaluation rows 7 to 10)', () => {
     const roles = await app.inject({ method: 'GET', url: '/admin/roles', cookies });
     expect(roles.statusCode).toBe(200);
     const data = roles.json().data as Array<{ key: string; builtIn: boolean; locked: boolean; userCount: number }>;
-    expect(data).toHaveLength(10);
+    expect(data).toHaveLength(11);
     expect(data.find((r) => r.key === 'sysadmin')).toMatchObject({ builtIn: true, locked: true, userCount: 1 });
     expect(data.find((r) => r.key === 'party_cfo')).toMatchObject({ locked: false, userCount: 1 });
 

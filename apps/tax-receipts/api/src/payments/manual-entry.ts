@@ -286,6 +286,9 @@ export async function addContributionToPayment(prisma: PrismaClient, input: AddC
     include: { contributions: { where: { status: 'ACTIVE' }, select: { amountCents: true } } },
   });
   if (!payment) throw new ManualEntryError(`no payment ${input.paymentId}`);
+  if (payment.state === 'PENDING' || payment.state === 'VOIDED') {
+    throw new ManualEntryError(`this card payment is ${payment.state.toLowerCase()}; nothing more can be attributed to it`);
+  }
   const attributed = payment.contributions.reduce((sum, c) => sum + c.amountCents, 0);
   const remaining = payment.amountCents - attributed;
   if (input.amountCents > remaining) {

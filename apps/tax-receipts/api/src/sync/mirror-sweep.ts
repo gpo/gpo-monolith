@@ -21,7 +21,7 @@ import {
   type QomonTransaction,
 } from '@gpo/qomon-client';
 import { withChangeLog } from '../changelog/write.js';
-import { mirrorQomonContact, revalidateContact } from '../contacts/write.js';
+import { importQomonContact } from '../contacts/write.js';
 import { descriptiveToColumns } from '../contributions/metadata-cache.js';
 import { createPaymentWithContribution } from '../payments/create.js';
 import { runValidationForContribution } from '../validation/run.js';
@@ -47,12 +47,13 @@ import type { PrismaClient } from '../generated/prisma/index.js';
  *    deletion, and never a change to the payment or its contributions).
  *    Run nightly.
  *
- * Contact sync is on-demand only (data-model §5): a contact is fetched the
- * first time the sweep sees a transaction for it. The nightly "contacts on
- * unissued receipts" refresh has no receipts to refresh yet (Phase 3) and is
- * deliberately out of scope here. A contact the sweep creates is
- * change-logged with no actor (`system`), like the payment it arrives with
- * (D13: `contact` is a guarded table).
+ * Contacts are imported, never refreshed (#159): a Qomon contact is fetched
+ * the first time the sweep sees a transaction for it, and becomes a Cedar
+ * contributor (or is linked to the one Cedar already holds; see
+ * `importQomonContact`). After that Cedar owns the record and a change made
+ * in Qomon never reaches it. A contact the sweep creates is change-logged
+ * with no actor (`system`), like the payment it arrives with (`contact` is
+ * a guarded table).
  */
 
 export interface MirrorSweepDeps {
@@ -101,7 +102,6 @@ const REASON_NEW_FROM_QOMON = 'import sweep: new Qomon transaction, metadata tak
 const REASON_NEW_NO_PERIOD = 'import sweep: new Qomon transaction, no period resolves yet';
 const REASON_BACKFILL = 'import sweep: metadata backfilled now that a period resolves';
 const REASON_NEW_CONTACT = 'import sweep: new Qomon contact, first seen on a transaction';
-const REASON_REFRESH_CONTACT = 'refreshed donor from Qomon';
 
 const KNOWN_STATUS_KINDS: ReadonlySet<string> = new Set([
   'valid',
@@ -374,51 +374,14 @@ async function ensureContact(
   qomon: Pick<QomonApi, 'getContact'>,
   qomonContactId: number,
 ): Promise<string> {
-  const id = BigInt(qomonContactId);
-  const existing = await prisma.contact.findUnique({ where: { qomonContactId: id } });
-  if (existing) return existing.id;
-
-  const fetched = await qomon.getContact(qomonContactId);
-  const created = await mirrorQomonContact(prisma, {
-    userId: null,
+  // fetched only the first time a Qomon contact is seen; after that Cedar
+  // owns the contributor and nothing Qomon holds changes it (#159)
+  const contact = await importQomonContact(prisma, {
     reason: REASON_NEW_CONTACT,
     qomonContactId,
-    fetched,
+    fetch: () => qomon.getContact(qomonContactId),
   });
-  return created.id;
-}
-
-/**
- * Re-fetches one contact from Qomon and overwrites the cached name/email/
- * address. Deliberately separate from `ensureContact`, which the bulk sweep
- * uses and which fetches a contact only the first time it's seen (ticket
- * 1.1: bounding the sweep's Qomon call volume across potentially thousands
- * of already-known contacts). A single "Refresh donor from Qomon" click on one
- * contribution has no such volume concern, and "refresh, right now" should
- * actually mean that for the donor's address too — otherwise a corrected
- * address in Qomon can never reach a contact created before the fix.
- *
- * Change-logged like every contact write (D13), with the user who asked for
- * the refresh as the actor.
- */
-export async function refreshContactFromQomon(
-  prisma: PrismaClient,
-  qomon: Pick<QomonApi, 'getContact'>,
-  contactId: string,
-  actorUserId: string | null,
-): Promise<void> {
-  const contact = await prisma.contact.findUnique({ where: { id: contactId } });
-  // a tool-owned contact (no Qomon link, D13) has nothing to refresh from
-  if (!contact || contact.qomonContactId === null) return;
-  const qomonContactId = Number(contact.qomonContactId);
-  const fetched = await qomon.getContact(qomonContactId);
-  await mirrorQomonContact(prisma, {
-    userId: actorUserId,
-    reason: REASON_REFRESH_CONTACT,
-    qomonContactId,
-    fetched,
-  });
-  await revalidateContact(prisma, contact.id);
+  return contact.id;
 }
 
 /** A Qomon-side edit or deletion of an imported transaction (O47): one open

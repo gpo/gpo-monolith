@@ -1,29 +1,33 @@
-import { QomonError, QomonValidationError } from '@gpo/qomon-client';
 import { remainingEligibleCents } from '@gpo/tax-receipts-core';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { addressFrom, formatAddress } from '../contacts/address.js';
 import {
-  contactSource,
+  copyContactToQomon,
+  copyPendingContactsToQomon,
+  qomonCopyBacklog,
+} from '../contacts/qomon-copy.js';
+import {
   createContact,
   PossibleDuplicateContactError,
   updateContact,
   type ContactWriteDeps,
 } from '../contacts/write.js';
-import type { Contact } from '../generated/prisma/index.js';
+import type { Contact, ContactQomonCopy } from '../generated/prisma/index.js';
 import type { SessionUser } from '../plugins/auth.js';
 import type { QomonSource } from '../qomon/settings.js';
 
 /**
- * Contributors (D13; EO evaluation rows 20 to 23): search, view, add, and
- * edit. Reads need `read Contribution` (every signed-in user); adding needs
+ * Contributors (EO evaluation rows 20 to 23): search, view, add, and edit.
+ * Reads need `read Contribution` (every signed-in user); adding needs
  * `create Contact` and editing `update Contact` (`contact.manage`).
  *
- * Where a new contributor is created depends on whether Qomon is enabled
- * in Admin > Qomon (`contacts/write.ts`, `qomon/settings.ts`), read per
- * request; `GET /contacts/settings` tells the form
- * which, so it can say so before anything is saved.
+ * Cedar is the system of record (#159): adding or editing saves here first,
+ * and when Qomon is enabled in Admin > Qomon (read per request) a read-only
+ * copy is then sent to it. A Qomon failure never fails the save; the
+ * response's `qomonCopy` says where the copy stands, and
+ * `GET /contacts/settings` tells the form whether a copy will be sent.
  */
 
 const AddressBody = z.object({
@@ -54,7 +58,14 @@ const NewContactBody = ContactFields.extend({
   allowDuplicate: z.boolean().optional(),
 });
 
-function serializeContact(c: Contact) {
+function serializeQomonCopy(c: Contact & { qomonCopy?: ContactQomonCopy | null }) {
+  const copy = c.qomonCopy ?? null;
+  // no row yet: a contact from before #159 that has never been copied
+  if (!copy) return c.qomonContactId === null ? { state: 'PENDING' as const, lastError: null, sentAt: null } : null;
+  return { state: copy.state, lastError: copy.lastError, sentAt: copy.sentAt?.toISOString() ?? null };
+}
+
+function serializeContact(c: Contact & { qomonCopy?: ContactQomonCopy | null }) {
   const address = addressFrom(c.addresses);
   return {
     id: c.id,
@@ -76,31 +87,66 @@ function serializeContact(c: Contact) {
         }
       : null,
     formattedAddress: formatAddress(c.addresses),
+    /** the Qomon contact holding this contributor's read-only copy */
     qomonContactId: c.qomonContactId === null ? null : String(c.qomonContactId),
-    /** `qomon` when Qomon owns this record, `tool` when the tool does */
-    source: c.qomonContactId === null ? ('tool' as const) : ('qomon' as const),
-    lastSyncedAt: c.lastSyncedAt?.toISOString() ?? null,
+    /** whether Qomon has caught up with Cedar's record */
+    qomonCopy: serializeQomonCopy(c),
     mergedIntoId: c.mergedIntoId,
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
   };
 }
 
-/** A Qomon failure on a Qomon-first write: nothing was written locally. */
-function sendQomonError(reply: FastifyReply, err: QomonError) {
-  if (err instanceof QomonValidationError) {
-    return reply.code(422).send({ error: `Qomon refused the contact: ${err.message}` });
-  }
-  return reply.code(502).send({ error: `Qomon could not be reached or failed: ${err.message}. Nothing was saved.` });
-}
-
 export async function contactRoutes(app: FastifyInstance, opts: { qomon: QomonSource }): Promise<void> {
   const r = app.withTypeProvider<ZodTypeProvider>();
   const depsNow = async (): Promise<ContactWriteDeps> => ({ prisma: app.prisma, qomon: await opts.qomon() });
 
+  const withCopy = (id: string) =>
+    app.prisma.contact.findUniqueOrThrow({ where: { id }, include: { qomonCopy: true } });
+
   r.get('/contacts/settings', async (request, reply) => {
     if (!request.user) return reply.code(401).send({ error: 'authentication required' });
-    return reply.send({ source: contactSource(await depsNow()) });
+    return reply.send({ qomonEnabled: (await opts.qomon()) !== undefined });
+  });
+
+  // Qomon's copy of every contributor: how far behind it is, and a way to
+  // send what is waiting now rather than after the next sweep.
+  r.get('/contacts/qomon-copy', async (request, reply) => {
+    if (!request.user) return reply.code(401).send({ error: 'authentication required' });
+    if (!request.ability.can('update', 'Contact')) {
+      return reply.code(403).send({ error: 'not permitted to manage contributors' });
+    }
+    return reply.send({ qomonEnabled: (await opts.qomon()) !== undefined, ...(await qomonCopyBacklog(app.prisma)) });
+  });
+
+  r.post('/contacts/qomon-copy/send', async (request, reply) => {
+    const user = request.user as SessionUser | undefined;
+    if (!user) return reply.code(401).send({ error: 'authentication required' });
+    if (!request.ability.can('update', 'Contact')) {
+      return reply.code(403).send({ error: 'not permitted to manage contributors' });
+    }
+    const qomon = await opts.qomon();
+    if (!qomon) return reply.code(409).send({ error: 'Qomon is not enabled (Admin > Qomon)' });
+    return reply.send(await copyPendingContactsToQomon(app.prisma, qomon, { actorUserId: user.id }));
+  });
+
+  r.route({
+    method: 'POST',
+    url: '/contacts/:id/qomon-copy',
+    schema: { params: z.object({ id: z.string() }) },
+    handler: async (request, reply) => {
+      const user = request.user as SessionUser | undefined;
+      if (!user) return reply.code(401).send({ error: 'authentication required' });
+      if (!request.ability.can('update', 'Contact')) {
+        return reply.code(403).send({ error: 'not permitted to manage contributors' });
+      }
+      const qomon = await opts.qomon();
+      if (!qomon) return reply.code(409).send({ error: 'Qomon is not enabled (Admin > Qomon)' });
+      const exists = await app.prisma.contact.findUnique({ where: { id: request.params.id }, select: { id: true } });
+      if (!exists) return reply.code(404).send({ error: `no contact ${request.params.id}` });
+      await copyContactToQomon(app.prisma, qomon, request.params.id, user.id);
+      return reply.send(serializeContact(await withCopy(request.params.id)));
+    },
   });
 
   // The donor picker (payment entry, move, split, and merge) and the
@@ -163,10 +209,12 @@ export async function contactRoutes(app: FastifyInstance, opts: { qomon: QomonSo
       if (!request.ability.can('read', 'Contribution')) {
         return reply.code(403).send({ error: 'not permitted to read contributions' });
       }
-      const contact = await app.prisma.contact.findUnique({ where: { id: request.params.id } });
+      const contact = await app.prisma.contact.findUnique({
+        where: { id: request.params.id },
+        include: { qomonCopy: true },
+      });
       if (!contact) return reply.code(404).send({ error: `no contact ${request.params.id}` });
 
-      const deps = await depsNow();
       const [contributions, changeLog] = await Promise.all([
         app.prisma.contribution.findMany({
           where: {
@@ -210,7 +258,7 @@ export async function contactRoutes(app: FastifyInstance, opts: { qomon: QomonSo
 
       return reply.send({
         ...serializeContact(contact),
-        editable: contact.qomonContactId === null || deps.qomon !== undefined,
+        editable: contact.mergedIntoId === null,
         contributions: contributions.map(({ allocations, nonDeductibleCents, ...c }) => ({
           ...c,
           acceptedAt: c.acceptedAt.toISOString(),
@@ -254,9 +302,8 @@ export async function contactRoutes(app: FastifyInstance, opts: { qomon: QomonSo
       const { reason, allowDuplicate, ...contact } = request.body;
       try {
         const created = await createContact(await depsNow(), { actorUserId: user.id, reason, contact, allowDuplicate });
-        return reply.code(201).send(serializeContact(created));
+        return reply.code(201).send(serializeContact(await withCopy(created.id)));
       } catch (err) {
-        if (err instanceof QomonError) return sendQomonError(reply, err);
         if (err instanceof PossibleDuplicateContactError) {
           return reply.code(409).send({ error: err.message, duplicates: err.matches });
         }
@@ -276,18 +323,13 @@ export async function contactRoutes(app: FastifyInstance, opts: { qomon: QomonSo
         return reply.code(403).send({ error: 'not permitted to edit contributors' });
       }
       const { reason, ...contact } = request.body;
-      try {
-        const updated = await updateContact(await depsNow(), {
-          actorUserId: user.id,
-          reason,
-          contactId: request.params.id,
-          contact,
-        });
-        return reply.send(serializeContact(updated));
-      } catch (err) {
-        if (err instanceof QomonError) return sendQomonError(reply, err);
-        throw err;
-      }
+      const updated = await updateContact(await depsNow(), {
+        actorUserId: user.id,
+        reason,
+        contactId: request.params.id,
+        contact,
+      });
+      return reply.send(serializeContact(await withCopy(updated.id)));
     },
   });
 }

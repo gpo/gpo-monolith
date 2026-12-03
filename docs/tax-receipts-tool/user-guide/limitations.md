@@ -20,6 +20,13 @@ gap still being there.
 | A later edit to an imported transaction in Qomon is not applied; it opens a sync incident. | Decide case by case, and correct the contribution if needed. |
 | Historical (CiviCRM) data is loaded at cutover, from the command line, not from a screen. | See [CiviCRM history import](../civicrm-import.md). Cancelling or reprinting a CiviCRM receipt from Cedar is not settled yet; ask the CFO first. |
 
+## Card payments
+
+| Gap | Meanwhile |
+|---|---|
+| Monthly card payments are not available. | Take a one-time payment, or ask the donor to set up a monthly gift online. |
+| A card payment cannot be refunded from the tool. | Refund in Stripe, then run the matching [correction](corrections.md). |
+
 ## Access
 
 | Gap | Meanwhile |

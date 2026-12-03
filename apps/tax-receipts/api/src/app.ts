@@ -65,6 +65,8 @@ import { entityReportRoutes } from './routes/entity-reports.js';
 import { healthRoutes } from './routes/health.js';
 import { killSwitchRoutes } from './routes/kill-switch.js';
 import { paymentRoutes } from './routes/payments.js';
+import { cardPaymentRoutes } from './routes/card-payments.js';
+import type { CardProcessor } from './card-payments/processor.js';
 import { receiptRoutes } from './routes/receipts.js';
 import { rtdRoutes } from './routes/rtd.js';
 import { sessionRoutes } from './routes/session.js';
@@ -104,6 +106,11 @@ export interface BuildAppOptions {
   emailLiveSendingAllowed?: boolean;
   /** the web app's origin, for links in donor email */
   publicWebUrl?: string;
+  /** takes card payments (virtual terminal, #183); null or absent turns
+   *  them off. See card-payments/processor-factory.ts. */
+  cardProcessor?: CardProcessor | null;
+  /** tests only: the clock card payments read (periods, room) */
+  now?: () => Date;
 }
 
 export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> {
@@ -234,9 +241,13 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     buildQomon: opts.buildQomon,
     buildRidingQomon: opts.buildRidingQomon,
   });
-  await app.register(contributionRoutes, { qomon });
+  await app.register(contributionRoutes);
   await app.register(contactRoutes, { qomon });
   await app.register(paymentRoutes);
+  await app.register(cardPaymentRoutes, {
+    processor: opts.cardProcessor ?? null,
+    now: opts.now ?? (() => new Date()),
+  });
   await app.register(donorPrecheckRoutes);
   await app.register(receiptRoutes, {
     storageDir: opts.artifactStorageDir ?? './storage/artifacts',

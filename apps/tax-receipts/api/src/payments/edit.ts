@@ -58,6 +58,9 @@ export async function editPayment(prisma: PrismaClient, input: PaymentEditInput)
   if (payment.source === 'QOMON_IMPORT' || payment.qomonLink) {
     throw new PaymentEditBlockedError('this payment was imported from Qomon; it can only change there');
   }
+  if (payment.source === 'VIRTUAL_TERMINAL') {
+    throw new PaymentEditBlockedError('this card payment was taken through Stripe; its details come from Stripe');
+  }
 
   const dateChanged = payment.receivedAt.getTime() !== input.receivedAt.getTime();
   const followers = dateChanged

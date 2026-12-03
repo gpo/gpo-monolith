@@ -1,11 +1,13 @@
 import { z } from 'zod';
-import type {
-  BundlePatch,
-  CreateBundleInput,
-  ListBundlesParams,
-  ListPage,
-  QomonApi,
-  TransactionCoreFields,
+import {
+  contactSearchConditions,
+  type BundlePatch,
+  type ContactSearchCriteria,
+  type CreateBundleInput,
+  type ListBundlesParams,
+  type ListPage,
+  type QomonApi,
+  type TransactionCoreFields,
 } from './api.js';
 import { GuardedContactWriter } from './contact-write.js';
 import { QomonHttp, type QomonHttpOptions } from './http.js';
@@ -175,6 +177,20 @@ export class QomonClient implements QomonApi {
   }
   getContact(id: number) {
     return this.contacts.getContact(id);
+  }
+
+  async findContacts(criteria: ContactSearchCriteria): Promise<QomonContact[]> {
+    const res = await this.http.request({
+      method: 'POST',
+      path: '/search',
+      body: {
+        data: {
+          advanced_search: { page: 0, per_page: 50, query: { $all: contactSearchConditions(criteria) } },
+        },
+      },
+      schema: z.object({ contacts: z.array(QomonContact).nullish() }),
+    });
+    return res.data.contacts ?? [];
   }
 }
 

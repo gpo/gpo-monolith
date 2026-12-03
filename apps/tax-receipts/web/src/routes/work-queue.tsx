@@ -36,6 +36,7 @@ const TABS: Array<{ kind: WorkItemRow['kind']; label: string }> = [
   { kind: 'OWED_TO_EO', label: 'Owed to EO' },
   { kind: 'SYNC_INCIDENT', label: 'Sync incidents' },
   { kind: 'DELIVERY', label: 'Delivery' },
+  { kind: 'PAYMENT', label: 'Card payments' },
 ];
 
 function statusColor(status: string): string {
@@ -155,6 +156,13 @@ function WorkItemRowView({ item }: { item: WorkItemRow }) {
           <Text component="a" href={api.receiptPdfUrl(item.subjectId)} target="_blank" rel="noreferrer" c="blue" size="sm">
             Receipt
           </Text>
+        ) : item.subjectType === 'CardPayment' && item.contactId ? (
+          // a card payment has no screen of its own; its donor's page lists it
+          <Link to="/contributors/$id" params={{ id: item.contactId }}>
+            <Text span c="blue" size="sm">
+              Card payment
+            </Text>
+          </Link>
         ) : (
           <Link to="/contributions/$id" params={{ id: item.subjectId }}>
             <Text span c="blue" size="sm">

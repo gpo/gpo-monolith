@@ -69,7 +69,7 @@ export const ReceiptReprintKind = z.enum(['LOST_COPY', 'CORRECTED']);
 export type ReceiptReprintKind = z.infer<typeof ReceiptReprintKind>;
 
 /** Where a payment came from (data-model §2, D12). */
-export const PaymentSource = z.enum(['QOMON_IMPORT', 'MANUAL', 'LEGACY_IMPORT']);
+export const PaymentSource = z.enum(['QOMON_IMPORT', 'MANUAL', 'LEGACY_IMPORT', 'VIRTUAL_TERMINAL']);
 export type PaymentSource = z.infer<typeof PaymentSource>;
 
 /** How the money arrived. Qomon's payment-method codes map onto this at
@@ -89,13 +89,17 @@ export function isProcessorMethod(method: PaymentMethod | null | undefined): boo
 
 /** Whether the money actually landed. Only RECEIVED counts toward RTD
  *  disclosure and receipting (open-questions.md O42). Mapped from Qomon's
- *  transaction status `kind` at import (`paymentStateFromQomonKind`). */
-export const PaymentState = z.enum(['RECEIVED', 'UNPAID', 'REFUNDED', 'BANK_ERROR', 'OTHER']);
+ *  transaction status `kind` at import (`paymentStateFromQomonKind`).
+ *  PENDING and VOIDED are the virtual terminal's (#183): a card payment saved
+ *  before Stripe confirms it, and one that never completed. */
+export const PaymentState = z.enum(['RECEIVED', 'UNPAID', 'REFUNDED', 'BANK_ERROR', 'OTHER', 'PENDING', 'VOIDED']);
 export type PaymentState = z.infer<typeof PaymentState>;
 
 /** Contribution lifecycle (corrections.md "Contribution lifecycle", D12):
- *  a correction closes a row as SUPERSEDED and opens its replacements. */
-export const ContributionStatus = z.enum(['ACTIVE', 'SUPERSEDED', 'REFUNDED']);
+ *  a correction closes a row as SUPERSEDED and opens its replacements. A
+ *  card payment's contribution starts PENDING and becomes ACTIVE when Stripe
+ *  confirms it, or VOIDED when it never completes (#183). */
+export const ContributionStatus = z.enum(['ACTIVE', 'SUPERSEDED', 'REFUNDED', 'PENDING', 'VOIDED']);
 export type ContributionStatus = z.infer<typeof ContributionStatus>;
 
 export const WorkItemKind = z.enum([
@@ -104,6 +108,7 @@ export const WorkItemKind = z.enum([
   'OWED_TO_EO',
   'SYNC_INCIDENT',
   'DELIVERY',
+  'PAYMENT',
 ]);
 export type WorkItemKind = z.infer<typeof WorkItemKind>;
 
@@ -172,5 +177,6 @@ export const ChangeLogSubjectType = z.enum([
   'CancellationNotice',
   'ReceiptSettings',
   'QomonSettings',
+  'CardPayment',
 ]);
 export type ChangeLogSubjectType = z.infer<typeof ChangeLogSubjectType>;

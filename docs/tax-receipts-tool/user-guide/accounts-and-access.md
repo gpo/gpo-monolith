@@ -43,6 +43,8 @@ entity reports*), so access to them can be limited to privileged users.
 | System | Manage annual settings | Edit periods, contribution limits, the RTD holiday calendar, ridings, and leadership contestants; use the email tools. |
 | Records | Read all records | Read everything, including payments, reconciliation, EO forms, and entity reports. |
 | Contributions | Enter payments | Record manual payments and their contributions. |
+| Contributions | Take card payments | Charge a donor's credit card through Stripe from the contributor page, within the user's ridings. |
+| Contributions | Read raw Stripe records | Read every Stripe response and webhook stored for a card payment. Not part of *Read all records*; keep it to a small group. |
 | Contributions | Add and edit contributors | Add contributors and edit names, emails, and addresses. |
 | Contributions | Edit contribution details | Edit period, entity, riding, source code, and similar; send donor pre-checks. |
 | Contributions | Correct contributions | Run correction actions on contributions. |
@@ -65,13 +67,14 @@ entity reports*), so access to them can be limited to privileged users.
 |---|---|
 | System administrator | Configuration and user administration. Holds full access. This role cannot be edited or deleted. |
 | Party CFO | The legal issuer of receipts; files with EO. |
-| Receipt administrator | Day-to-day entry, fixes, and corrections. Cannot issue receipts. |
+| Receipt administrator | Day-to-day entry, card payments, fixes, and corrections. Cannot issue receipts. |
 | Rules authority | Eligibility calls, moves between entities, non-deductible amounts. |
 | Bookkeeper | Reconciliation, S2P2, auditor questions. |
 | Filer | Prepares and submits reports and forms to EO. |
 | Process owner | Oversight: reads everything, including who did what. |
 | Organizer | Liaison with riding and campaign CFOs; shares entity reports. |
 | Riding or campaign CFO | External CFO; reads only their own riding(s), including their entity reports. |
+| Riding volunteer | Takes card payments for donors, for their own riding(s) only. |
 | Read only | Reads the operational screens; changes nothing. |
 
 New users get **Read only** unless given another role.

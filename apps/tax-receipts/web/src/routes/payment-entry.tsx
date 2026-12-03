@@ -78,7 +78,7 @@ function prefillFrom(c: ContactDetail): PaymentPrefill {
 }
 
 /**
- * Add a payment. With a contactId (the contributor page's "Add a payment"), the
+ * Add a payment. With a contactId (the contributor page's "Record payment"), the
  * donor and the contribution's entity are filled in from that contributor.
  */
 export function NewPaymentPage({ contactId = null }: { contactId?: string | null }) {

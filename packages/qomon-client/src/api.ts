@@ -90,4 +90,30 @@ export interface QomonApi {
    *  after the write. */
   updateContact(id: number, changes: Partial<QomonContact>): Promise<QomonContact>;
   getContact(id: number): Promise<QomonContact>;
+  /** Contacts matching every criterion given (Qomon's contact search, an
+   *  exact match on each field; `mail` compared as stored). Used to link a
+   *  contributor to a contact Qomon already holds instead of creating a
+   *  duplicate. At most 50 results. */
+  findContacts(criteria: ContactSearchCriteria): Promise<QomonContact[]>;
+}
+
+/** Exact-match criteria for {@link QomonApi.findContacts}; at least one is
+ *  required. */
+export interface ContactSearchCriteria {
+  mail?: string;
+  firstname?: string;
+  surname?: string;
+  postalcode?: string;
+}
+
+/** The criteria as Qomon search conditions (`advanced_search.query.$all`). */
+export function contactSearchConditions(criteria: ContactSearchCriteria) {
+  const cond = (attr: string, ope: string, value: string) => ({ $condition: { attr, ope, value } });
+  const out: Array<ReturnType<typeof cond>> = [];
+  if (criteria.mail) out.push(cond('mail', 'eql:strictdata', criteria.mail));
+  if (criteria.firstname) out.push(cond('firstname', 'eql', criteria.firstname));
+  if (criteria.surname) out.push(cond('surname', 'eql', criteria.surname));
+  if (criteria.postalcode) out.push(cond('address.postalcode', 'eql', criteria.postalcode));
+  if (out.length === 0) throw new Error('findContacts needs at least one criterion');
+  return out;
 }

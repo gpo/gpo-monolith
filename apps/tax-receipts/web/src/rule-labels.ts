@@ -27,6 +27,8 @@ export const RULE_LABELS: Record<string, string> = {
   A9: "G&S invoice doesn't match the contribution amount",
   B1: "Donor's address is out of province",
   B2: 'Donor is over a contribution limit',
+  CARD_NAME: "Name on the card differs from the donor's",
+  CARD_LATE_SUCCESS: 'Stripe charged a card payment the tool had voided',
   B3: 'Donor is anonymous or unidentifiable',
   B4: 'Possible duplicate donor record',
   B5: "May be recorded under the wrong donor's name",

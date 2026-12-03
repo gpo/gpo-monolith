@@ -5,10 +5,9 @@ review-interval-days: 60
 
 # Tax Receipts tool: code layout and how to run it
 
-Public, non-confidential companion to the private knowledge base (see
-[`README.md`](README.md)). Covers only what the code in this repo is and how
-to build it. Design rationale, Elections Ontario rules, and Qomon specifics
-live in the private `gpo/qomon-migration-documents` repo.
+What the code in this repo is, how to build and run it, and how its main
+mechanisms work. See [`README.md`](README.md) for the other docs on the
+tool.
 
 ## Where the code lives
 
@@ -102,6 +101,44 @@ CI is `.github/workflows/tax-receipts-ci.yml`: lint, typecheck, tests
 (against a Postgres service container), and builds, on every PR touching
 `apps/tax-receipts/**` or `packages/**`.
 
+### Claude Code cloud sessions
+
+Cloud sessions don't use Docker for Postgres: Docker Hub rate-limits image
+pulls from them (HTTP 429). They run the image's Postgres 16 instead, on
+:5432, which differs from CI's 17. The `gpo-monolith` cloud environment is
+set up as follows (copy it to recreate the environment):
+
+| Setting | Value |
+| --- | --- |
+| Network | Limited: package registries, plus `binaries.prisma.sh` (Prisma engine download) |
+| Environment variable | `DATABASE_URL=postgresql://gpo:gpo@localhost:5432/tax_receipts_test?schema=public` |
+| Secrets | None: tests mock Qomon, Resend, and BigQuery |
+
+Setup script (runs once per environment build, from the folder holding the
+checkout):
+
+```bash
+#!/bin/bash
+set +e
+if [ -d gpo-monolith ]; then
+  cd gpo-monolith
+  corepack enable
+  pnpm install --frozen-lockfile || echo "gpo-monolith: pnpm install failed" >> ~/.cloud-setup-errors.log
+  pnpm build || echo "gpo-monolith: pnpm build failed" >> ~/.cloud-setup-errors.log
+  pg_ctlcluster 16 main start
+  su postgres -c "psql -qc \"CREATE ROLE gpo LOGIN SUPERUSER PASSWORD 'gpo'\"" || true
+  su postgres -c "psql -qc 'CREATE DATABASE tax_receipts_test OWNER gpo'" || true
+  su postgres -c "psql -qc 'CREATE DATABASE tax_receipts_dev OWNER gpo'" || true
+  pg_ctlcluster 16 main stop
+fi
+exit 0
+```
+
+Running processes don't persist from the build, so
+`.claude/hooks/start-postgres.sh` (a SessionStart hook) starts Postgres in
+each cloud session. With that and the variable above, `pnpm check` runs
+unchanged.
+
 ## Deploying
 
 `apps/tax-receipts/Dockerfile` builds three images from the repo root: `api`
@@ -171,8 +208,9 @@ file format, how to run it, and the reconciliation report.
 Contributors (`contact` rows) are added and edited under **Contributors**
 (`/contributors`), from the donor picker on payment entry, and from a
 contribution's detail page. All writes go through `api/src/contacts/write.ts`.
-Who owns a contact depends on whether Qomon is enabled. That is a database
-setting (`qomon_settings`, `api/src/qomon/settings.ts`), not an environment
+Cedar is the system of record for contributors; Qomon holds a read-only
+copy (#159). Whether copies are sent depends on whether Qomon is enabled.
+That is a database setting (`qomon_settings`, `api/src/qomon/settings.ts`), not an environment
 variable: a system administrator enables the party-level space under
 **Admin > Qomon** with an API key, and until then the tool never talks to
 Qomon, so a fresh database (a new deployment, the e2e suite) is
@@ -182,15 +220,42 @@ the API reports only whether one is on file, and the `QomonSettings`
 change-log entry records the same. Riding spaces (Admin > Ridings) use the
 party-level base URL unless they set their own.
 
-- **Without Qomon**, contacts are owned by the tool: a new one has no
-  `qomonContactId`, and edits update the row.
-- **With Qomon**, a new contributor is created in Qomon first and then
-  mirrored with its Qomon id. Editing a Qomon-linked contact writes only the
-  changed fields to Qomon (read, merge, full replace, via
-  `QomonApi.updateContact`) and then mirrors what Qomon holds. If Qomon
-  refuses, nothing is written locally.
-- A Qomon-linked contact cannot be edited while Qomon is off (409). A
-  contact with no Qomon link stays tool-owned either way.
+- **Every write is Cedar first.** Adding or editing a contributor writes
+  the `contact` row in its own change-logged transaction and, in the same
+  transaction, marks its `contact_qomon_copy` row PENDING. Every contact
+  is editable, linked to Qomon or not, whether or not Qomon is on.
+- **Then the copy** (`api/src/contacts/qomon-copy.ts`). With Qomon on,
+  `copyContactToQomon` runs straight after the save. A linked contact is
+  updated in Qomon with Cedar's values (read, merge, full replace, via
+  `QomonApi.updateContact`; a blank email or address in Cedar is left out
+  rather than cleared). An unlinked one is first looked up with
+  `QomonApi.findContacts` (Qomon's contact search: same email and surname,
+  or, with no email, same first name, surname, and postal code); a match
+  is linked and updated, the lowest id winning, and only no match creates a
+  new Qomon contact. Making the link writes `qomonContactId` with its own
+  `Contact` change-log entry. A Qomon contact already linked to another
+  Cedar contact is refused, with a message to merge the two. A linked
+  contact the party space does not have (deleted there, or an id from a
+  riding's own space) fails rather than being recreated, so a person
+  decides.
+- **Failures never undo the save.** The copy row records SENT, or FAILED
+  with the error and attempt count. `copyPendingContactsToQomon` retries
+  every PENDING or FAILED copy (and any unmerged, unlinked contact with no
+  row, such as a seeded one) after each party sweep run
+  (`sync/execute-target.ts`, counts only in the run result), from
+  `POST /contacts/qomon-copy/send` (Admin > Qomon), and per contact from
+  `POST /contacts/:id/qomon-copy`.
+- **Nothing in Qomon changes a Cedar contact.** The import sweep calls
+  `importQomonContact`: a linked contact is returned untouched and Qomon is
+  not even asked; an unlinked, unmerged Cedar contact with the same email
+  and surname is linked (its copy marked PENDING so Qomon gets Cedar's
+  values); otherwise a new contact is created from Qomon's fields, with its
+  copy already SENT. There is no "refresh donor from Qomon" any more.
+- Copies go to the party space. A contact imported from a riding space
+  carries that space's contact id (there is no space column) and is not
+  copied unless edited; editing one sends the copy to the party space under
+  that id, as edits did before #159, and fails if the party space has no
+  such contact.
 
 Every contact has a `contributorId`: the `Contributor ID` on EO filings
 (RTD, ALL, S2P2, DC-1A) and receipts, at most 10 alphanumeric characters.
@@ -205,12 +270,97 @@ refuses anything but digits, and a trigger refuses any later change
 Contributions carry no id of their own; filings and receipts read it from
 the contact.
 
-The import sweep and the "refresh donor from Qomon" action write contacts
-through the same module (`mirrorQomonContact`), so every contact change has a
-`Contact` change-log entry: the sweep's with no actor, the others with the
-user's. A contact edit re-runs validation on that contributor's active
-contributions. `GET /contacts/settings` tells the web form which mode it is
-in. Adding and editing contributors needs the `contact.manage` permission.
+Every contact change, including the import sweep's and the Qomon link,
+has a `Contact` change-log entry: the sweep's with no actor, the others
+with the user's (or none for a retry after a sweep). A contact edit re-runs
+validation on that contributor's active contributions.
+`GET /contacts/settings` tells the web form whether a copy will be sent.
+Adding and editing contributors, and resending copies, needs the
+`contact.manage` permission.
+
+## Card payments (virtual terminal)
+
+Staff and riding volunteers charge a donor's card from the contributor page
+(#183). The code is `api/src/card-payments/` and `routes/card-payments.ts`;
+the modal is `web/src/components/card-payment-modal.tsx`. Card numbers go
+from Stripe's card field in the browser straight to Stripe: the tool only
+sees Stripe's ids, so it never handles card data.
+
+**Processor.** `CardProcessor` (`card-payments/processor.ts`) is the Stripe
+boundary. `StripeCardProcessor` calls Stripe's REST API with `fetch` (not the
+SDK) so each response body can be stored exactly as received, pins the API
+version, and sends an idempotency key with every create and confirm.
+`FakeCardProcessor` is an in-memory stand-in for tests, development, and
+e2e; it answers to Stripe's test payment method ids (`pm_card_visa`,
+`pm_card_chargeDeclinedFraudulent`, and so on) and plays the success webhook
+itself. `CARD_PROCESSOR` picks one (`off`, `fake`, `stripe`; `off` by
+default in production). A live Stripe key is refused at start unless
+`STRIPE_LIVE_ALLOWED=true`, so staging and the demo space can only hold
+test-mode keys.
+
+**MOTO.** The donor is usually not present, so every payment is a
+mail-order/telephone-order payment: the intent is confirmed server-side
+with `payment_method_options[card][moto]=true`. Without MOTO, Stripe can
+ask for a 3D Secure check nobody can complete; the tool treats that answer
+as a failure rather than leaving the payment hanging. Stripe enables MOTO
+on an account by request, and GPO must have it enabled before going live.
+
+**Lifecycle.** `service.ts` holds it, change-logged throughout (subject type
+`CardPayment`, with the payment and contribution rows logged as usual):
+
+1. **Start.** A `payment` (source `VIRTUAL_TERMINAL`, method `CARD`, state
+   `PENDING`), its `contribution` (status `PENDING`), and a `card_payment`
+   (idempotency key, the user who took it, their IP address and browser)
+   are saved, then the Stripe payment intent is created. If Stripe cannot
+   be reached, no intent exists and the records are voided at once.
+2. **Confirm.** The browser turns the card into a Stripe payment method and
+   the server confirms the intent. A decline cancels the intent in Stripe,
+   then voids the records, logging the decline and the fraud and retry
+   warnings the user is shown as their own change-log entries.
+3. **Settle.** Stripe's webhook (`POST /webhooks/stripe`, signature checked
+   over the raw body) confirms the records: payment `RECEIVED`,
+   contribution `ACTIVE`, and a `PAYMENT_CONFIRMATION` email queued through
+   the outbox (never a receipt; the kill switch does not hold it). The
+   webhook never creates a record. A cardholder name unlike the donor's
+   opens a `PAYMENT` work item (`CARD_NAME`) and never blocks the payment.
+4. **Sweep.** Every five minutes the api cancels in Stripe, then voids, any
+   card payment still pending after an hour, unless Stripe says it
+   succeeded, in which case it is confirmed. Cancel always comes before
+   void, so a late success cannot land on a closed record; if one does, a
+   `CARD_LATE_SUCCESS` work item opens for a refund.
+
+`PENDING` and `VOIDED` are new members of `PaymentState` and
+`ContributionStatus`. Receipting, RTD, reports, and validation read only
+`ACTIVE` contributions (and RTD only `RECEIVED` payments), so a pending row
+cannot reach any of them. The `virtual_terminal` migration lets a `PENDING`
+contribution change status (to `ACTIVE` or `VOIDED` only) and counts it
+toward invariant 1's payment sum. Card payments cannot be edited through
+Fix a payment, and nothing more can be attributed to a pending or voided
+one.
+
+**Room.** `GET /contacts/:id/card-payment-options` lists the entities open
+now (party; an association per active riding; a campaign only while an
+election period covers its riding; each active leadership contestant, by
+the same rule as validation A3) and the donor's room for each, counting
+pending contributions too. `contributionRoom` in `tax-receipts-core` groups
+gifts exactly as rule B2 does, so the room shown agrees with what B2 checks
+later. The cap is enforced in the form only; the server takes any amount,
+and B2 catches an excess. A riding-scoped user sees only their ridings'
+associations and campaigns.
+
+**Raw records.** `stripe_record` keeps every Stripe API response and
+webhook body exactly as received. A trigger refuses any update or delete.
+Reading them needs `stripeRecords.read`; *Read all records* deliberately
+does not reach them (`cannot('read', 'StripeRecord')` in
+`defineAbilitiesFor`).
+
+**Permissions.** `payment.charge` (CASL `charge Payment`) is separate from
+`payment.enter`. The migration gives it to the party CFO and receipt
+administrator roles and adds the built-in `riding_volunteer` role, which
+holds only it.
+
+Not built yet: monthly card payments, payout reconciliation (the
+`stripePayoutId` column waits for it), and refunds from the tool.
 
 ## Auth
 
@@ -224,9 +374,9 @@ holds permission keys (`role_permission`). Administrators create and edit
 roles under Admin, Roles, and assign them under Admin, Users. The
 permissions themselves are a fixed catalogue in `api/src/auth/permissions.ts`
 that maps each key to the CASL rules the routes check, so a new system
-function means a new catalogue entry. The ten roles the tool ships with
-(`BUILT_IN_ROLES`) are seeded by the `role_table` migration and by
-`ensureBuiltInRoles`. Built-in roles can be edited but not deleted, the
+function means a new catalogue entry. The eleven roles the tool ships with
+(`BUILT_IN_ROLES`) are seeded by the `role_table` migration (the riding
+volunteer by `virtual_terminal`) and by `ensureBuiltInRoles`. Built-in roles can be edited but not deleted, the
 system administrator role is locked, and every role write is change-logged
 under subject type `Role`. A user's permissions are reloaded on each
 request, so a role edit takes effect on the user's next request.

@@ -19,7 +19,7 @@ Terms used here ([payment](concepts.md#money-and-people),
 
 ## How contributions get in
 
-There are two ways in.
+There are three ways in.
 
 ### Importing from Qomon
 
@@ -54,7 +54,7 @@ For cheques, cash, e-transfers, and anything else that arrives outside
 Qomon. Needs the *Enter payments* permission.
 
 1. Go to **Contributions** and choose **Add payment**. Or open the
-   contributor and choose **Add a payment** there: the donor is filled in,
+   contributor and choose **Record payment** there: the donor is filled in,
    and so are the entity, riding, and leadership contestant of their latest
    active contribution. Check those before saving.
 2. Pick the **donor who paid**. If they are not in the tool yet, add them
@@ -78,6 +78,64 @@ Qomon. Needs the *Enter payments* permission.
 6. Give a **reason** and save.
 
 The payment and its contributions are saved together, or not at all.
+
+### Taking a card payment
+
+Staff and riding volunteers can charge a donor's credit card from the
+contributor's page, for example when a donor calls in. Needs the *Take card
+payments* permission, which is separate from *Enter payments*: recording a
+cheque is a different act from charging a card. A user limited to some
+ridings can charge only for those ridings' associations and campaigns (and,
+for now, the party and leadership contestants).
+
+The card details go from Stripe's own card field straight to Stripe. The
+tool never sees or stores a card number. Every payment lands in GPO
+central's Stripe account, so **received by** is always GPO.
+
+1. Find the contributor and open their page. Choose **Make payment**.
+2. Confirm the donor's name, email, and address with them. **Edit** opens
+   the contributor form if anything needs changing. A missing address is
+   flagged: the payment can still go through, but no receipt can be issued
+   until one is added.
+3. The modal shows the donor's **remaining contribution room** for this
+   year in every limit category: the party, constituency associations, each
+   active campaign, and the leadership contest. Room counts payments still
+   pending with Stripe as well as confirmed ones. It is worked out when the
+   modal opens.
+4. Pick who the money is **given to**. Only entities active and registered
+   with Elections Ontario for the current period are listed: a campaign
+   appears only while an election period covers its riding.
+5. Enter the **amount**. The form will not accept more than the donor's
+   room for that entity. Monthly card payments are not available yet.
+6. Choose **Continue to card**. The tool saves the payment as **pending**
+   before it contacts Stripe.
+7. Enter the name on the card and the card in Stripe's field, then choose
+   **Charge**.
+
+When Stripe confirms the charge, the payment becomes received and the
+contribution active, and the donor is emailed a **payment confirmation**.
+The confirmation is not a tax receipt: the receipt goes out later, in an
+issuance run, like any other contribution's.
+
+If the card is **declined**, nothing is charged and the attempt is recorded
+as voided. You see Stripe's full reasons, including a suspected-fraud
+decline, with a warning not to share fraud details with the cardholder, and
+a warning not to retry a declined card over and over. Choose **Start
+again** to try another card.
+
+If the name on the card differs from the donor's, the payment still goes
+through, and a **Card payments** item opens in the [work
+queue](work-queue.md) for someone to check.
+
+A payment left unfinished (the modal closed before charging) stays pending
+for an hour, then is cancelled in Stripe and voided automatically. A
+pending or voided payment never reaches a receipt, an RTD filing, or a
+report, and it cannot be edited: its details come from Stripe.
+
+The form's cap is the only check on room. If two people charge the same
+donor at once, or a payment goes over for another reason, rule B2 catches
+it in the work queue, and it is fixed with a partial refund or a
+[correction](corrections.md) that moves the excess to another entity.
 
 ### Splitting a payment across contributions
 

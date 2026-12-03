@@ -13,6 +13,7 @@ const BUILT_IN_ROLES = [
   'Read only',
   'Receipt administrator',
   'Riding or campaign CFO',
+  'Riding volunteer',
   'Rules authority',
   'System administrator',
 ];

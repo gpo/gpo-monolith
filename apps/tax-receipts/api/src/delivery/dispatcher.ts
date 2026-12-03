@@ -78,7 +78,10 @@ async function claim(
   prisma: PrismaClient,
   opts: { limit: number; now: Date; receiptsAllowed: boolean },
 ): Promise<EmailMessage[]> {
-  const purposes = opts.receiptsAllowed ? ['RECEIPT', 'PRECHECK', 'CANCELLATION'] : ['PRECHECK', 'CANCELLATION'];
+  // a payment confirmation is not a receipt, so the kill switch never holds it
+  const purposes = opts.receiptsAllowed
+    ? ['RECEIPT', 'PRECHECK', 'CANCELLATION', 'PAYMENT_CONFIRMATION']
+    : ['PRECHECK', 'CANCELLATION', 'PAYMENT_CONFIRMATION'];
   const ids = await prisma.$queryRaw<{ id: string }[]>`
     UPDATE email_message SET status = 'SENDING', "claimedAt" = ${opts.now}
     WHERE id IN (

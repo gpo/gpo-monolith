@@ -3,7 +3,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { ContactDetail, ContactSource } from '../api.js';
+import type { ContactDetail } from '../api.js';
 import { makeRouter } from '../router.js';
 import { ME, jsonResponse } from '../test/fixtures.js';
 
@@ -18,8 +18,7 @@ const ADA: ContactDetail = {
   address: { housenumber: '12', street: 'Queen St', city: 'Guelph', state: 'ON', postalcode: 'N1H 1A1', country: 'CA' },
   formattedAddress: { line1: '12 Queen St', city: 'Guelph', province: 'ON', postalCode: 'N1H 1A1', country: 'CA' },
   qomonContactId: null,
-  source: 'tool',
-  lastSyncedAt: null,
+  qomonCopy: { state: 'PENDING', lastError: null, sentAt: null },
   mergedIntoId: null,
   createdAt: '2026-10-01T12:00:00.000Z',
   updatedAt: '2026-10-01T12:00:00.000Z',
@@ -41,13 +40,13 @@ const ADA: ContactDetail = {
 
 let calls: Array<{ url: string; method?: string; body?: string }> = [];
 let me = ME;
-let source: ContactSource = 'tool';
+let qomonEnabled = false;
 let detail: ContactDetail = ADA;
 
 beforeEach(() => {
   calls = [];
   me = ME;
-  source = 'tool';
+  qomonEnabled = false;
   detail = ADA;
   vi.stubGlobal(
     'fetch',
@@ -55,10 +54,13 @@ beforeEach(() => {
       const u = String(url);
       calls.push({ url: u, method: init?.method, body: init?.body as string | undefined });
       if (u.includes('/auth/me')) return jsonResponse(me);
-      if (u.endsWith('/contacts/settings')) return jsonResponse({ source });
+      if (u.endsWith('/contacts/settings')) return jsonResponse({ qomonEnabled });
       if (u.includes('/contacts?')) return jsonResponse({ data: [{ ...ADA, formattedAddress: ADA.formattedAddress }] });
       if (u.endsWith('/contacts') && init?.method === 'POST') return jsonResponse({ ...ADA, id: 'ct9' }, 201);
       if (u.endsWith('/contacts/ct1') && init?.method === 'PATCH') return jsonResponse(ADA);
+      if (u.endsWith('/contacts/ct1/qomon-copy') && init?.method === 'POST') {
+        return jsonResponse({ ...ADA, qomonCopy: { state: 'SENT', lastError: null, sentAt: '2026-12-01T12:00:00Z' } });
+      }
       if (/\/contacts\/ct\d$/.test(u)) return jsonResponse(detail);
       if (u.endsWith('/receipts') && init?.method === 'POST') {
         return jsonResponse({ id: 'r1', receiptNumber: 'GPO-00402600', amountCents: 7_000, pdfArtifactId: 'a1' }, 201);
@@ -89,18 +91,17 @@ function type(label: RegExp, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
 
-test('lists contributors with where each is kept', async () => {
+test('lists contributors with their addresses', async () => {
   renderAt('/contributors');
   expect(await screen.findByText('Ada Lovelace')).toBeTruthy();
-  expect(screen.getByText('This tool')).toBeTruthy();
   expect(screen.getByText('12 Queen St, Guelph ON N1H 1A1')).toBeTruthy();
 });
 
-test('adds a tool-owned contributor with a reason, with no ownership note', async () => {
+test('adds a contributor with a reason, saying the Qomon copy waits while Qomon is off', async () => {
   const router = renderAt('/contributors');
   fireEvent.click(await screen.findByRole('button', { name: 'Add a contributor' }));
   await screen.findByRole('dialog');
-  expect(screen.queryByText(/kept in this tool only/)).toBeNull();
+  expect(await screen.findByText(/Qomon is off, so its copy will be sent once Qomon is enabled/)).toBeTruthy();
 
   type(/First name/, 'Ada');
   type(/Last name/, 'Lovelace');
@@ -160,11 +161,11 @@ test('holds back a likely duplicate until the operator confirms a different pers
   expect(JSON.parse(posts[1]!.body!).allowDuplicate).toBe(true);
 });
 
-test('says a new contributor goes to Qomon first when Qomon is connected', async () => {
-  source = 'qomon';
+test('says a new contributor is saved here first, then copied to Qomon', async () => {
+  qomonEnabled = true;
   renderAt('/contributors');
   fireEvent.click(await screen.findByRole('button', { name: 'Add a contributor' }));
-  expect(await screen.findByText(/will be created in Qomon first/)).toBeTruthy();
+  expect(await screen.findByText(/Saved here first, then copied to Qomon/)).toBeTruthy();
 });
 
 test('refuses a half-filled address', async () => {
@@ -203,23 +204,45 @@ test('shows a contributor with type, change history, and an edit form', async ()
   expect(JSON.parse(calls.find((c) => c.method === 'PATCH')!.body!)).toMatchObject({ lastName: 'King', reason: 'married name' });
 });
 
-test('offers no edit for a Qomon contact while Qomon is not connected', async () => {
-  detail = { ...ADA, source: 'qomon', qomonContactId: '42', editable: false };
+test('edits a Qomon-linked contributor here, and says the copy waits while Qomon is off', async () => {
+  detail = { ...ADA, qomonContactId: '42' };
   renderAt('/contributors/ct1');
-  expect(await screen.findByText(/Qomon is not connected here, so it cannot be edited/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Edit contributor' })).toBeNull();
+  expect(await screen.findByText(/Qomon is off, so the copy will be sent once it is enabled/)).toBeTruthy();
+  expect(screen.getByText('Waiting to copy to Qomon')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Edit contributor' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Send to Qomon now' })).toBeNull();
 });
 
-test('offers Add a payment for the contributor to someone who can enter payments', async () => {
+test('shows a failed Qomon copy and resends it', async () => {
+  qomonEnabled = true;
+  detail = { ...ADA, qomonCopy: { state: 'FAILED', lastError: 'connection refused', sentAt: null } };
   renderAt('/contributors/ct1');
-  expect(await screen.findByRole('link', { name: 'Add a payment' })).toHaveAttribute('href', '/payments/new?contactId=ct1');
+  expect(await screen.findByText('The last copy to Qomon failed')).toBeTruthy();
+  expect(screen.getByText(/connection refused/)).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: 'Send to Qomon now' }));
+  await waitFor(() =>
+    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/contacts/ct1/qomon-copy'))).toBe(true),
+  );
 });
 
-test('hides Add a payment from someone who cannot enter payments', async () => {
-  me = { ...ME, can: { ...ME.can, enterPayments: false } };
+test('offers Record payment for the contributor to someone who can enter payments', async () => {
+  renderAt('/contributors/ct1');
+  expect(await screen.findByRole('link', { name: 'Record payment' })).toHaveAttribute('href', '/payments/new?contactId=ct1');
+});
+
+test('shows each payment button only to users with its permission', async () => {
+  me = { ...ME, can: { ...ME.can, enterPayments: false, chargeCards: true } };
+  renderAt('/contributors/ct1');
+  expect(await screen.findByRole('button', { name: 'Make payment' })).toBeTruthy();
+  expect(screen.queryByRole('link', { name: 'Record payment' })).toBeNull();
+});
+
+test('hides both payment buttons from someone who can do neither', async () => {
+  me = { ...ME, can: { ...ME.can, enterPayments: false, chargeCards: false } };
   renderAt('/contributors/ct1');
   expect(await screen.findByText('Contributor type: Individual')).toBeTruthy();
-  expect(screen.queryByRole('link', { name: 'Add a payment' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Record payment' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Make payment' })).toBeNull();
 });
 
 test('hides add and edit from a user without contact.manage', async () => {

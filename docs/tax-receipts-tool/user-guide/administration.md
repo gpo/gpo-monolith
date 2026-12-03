@@ -107,11 +107,18 @@ While engaged:
 **Admin > Qomon** connects the tool to the party's Qomon space. It is off
 until a system administrator turns it on:
 
-- **Off** (the default on a new installation): contributors are kept in
-  this tool only, contributors that came from Qomon cannot be edited, and the
-  party mirror sweep does not run.
-- **Enabled**: a contributor added or edited in the tool is written to Qomon
-  first, then copied here.
+- **Off** (the default on a new installation): contributors are saved in
+  this tool and their Qomon copies wait, and the party mirror sweep does not
+  run.
+- **Enabled**: a contributor added or edited in the tool is saved here
+  first, then copied to Qomon. Nothing changed in Qomon changes a
+  contributor here (see
+  [Qomon's copy of a contributor](contributors.md#qomons-copy-of-a-contributor)).
+
+Under **Contributor copies**, the page shows how many contributors are
+waiting to be copied to Qomon and how many copies last failed. Waiting
+copies are retried after each party sweep; **Send waiting copies now** sends
+them straight away and lists any that still fail.
 
 Enabling needs an API key. The key is never shown again once saved; the page
 says only whether one is on file, and entering a new one replaces it. The

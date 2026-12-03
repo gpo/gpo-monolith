@@ -64,6 +64,8 @@ enum EmailPurpose {
   RECEIPT
   PRECHECK
   CANCELLATION
+  /// a card donor's payment confirmation (virtual terminal); never a receipt
+  PAYMENT_CONFIRMATION
 }
 
 /// an outgoing email's lifecycle (ticket 3.6). QUEUED -> SENDING -> SENT is
@@ -107,6 +109,8 @@ enum PaymentSource {
   QOMON_IMPORT
   MANUAL
   LEGACY_IMPORT
+  /// a card charged in the tool through Stripe (virtual terminal, #183)
+  VIRTUAL_TERMINAL
 }
 
 enum PaymentMethod {
@@ -125,12 +129,21 @@ enum PaymentState {
   REFUNDED
   BANK_ERROR
   OTHER
+  /// a card payment saved before Stripe confirms it (virtual terminal)
+  PENDING
+  /// a card payment that never completed (declined, failed, or abandoned);
+  /// kept, never deleted
+  VOIDED
 }
 
 enum ContributionStatus {
   ACTIVE
   SUPERSEDED
   REFUNDED
+  /// funded by a PENDING card payment; becomes ACTIVE when Stripe confirms
+  PENDING
+  /// its card payment never completed; history, never deleted
+  VOIDED
 }
 
 enum ContributionLimitBucket {
@@ -149,6 +162,9 @@ enum WorkItemKind {
   /// a receipt email that bounced or failed; the receipt has been moved to
   /// MAIL and needs to go out in a print batch (ticket 3.6)
   DELIVERY
+  /// a non-blocking card payment follow-up, such as a cardholder name that
+  /// differs from the donor's (virtual terminal)
+  PAYMENT
 }
 
 enum WorkItemStatus {
@@ -241,6 +257,7 @@ enum ChangeLogSubjectType {
   CancellationNotice
   ReceiptSettings
   QomonSettings
+  CardPayment
 }
 
 // ---------------------------------------------------------------------------
@@ -293,9 +310,39 @@ model Contact {
   workItems        WorkItem[]
   emailMessages    EmailMessage[]
   cyclePreferences DonorCyclePreference[]
+  qomonCopy        ContactQomonCopy?
 
   @@index([mergedIntoId])
   @@map("contact")
+}
+
+enum QomonCopyState {
+  /// changed in Cedar since the last copy reached Qomon (or never copied)
+  PENDING
+  /// Qomon holds Cedar's current values
+  SENT
+  /// the last attempt failed; retried after each party sweep
+  FAILED
+}
+
+/// Qomon's read-only copy of one contributor (#159). Cedar is the system of
+/// record: a contributor is saved in Cedar first, then copied to the party
+/// Qomon space, and nothing in Qomon changes the Cedar record. This row
+/// tracks whether Qomon has caught up; it is operational state, not a
+/// guarded table. See contacts/qomon-copy.ts.
+model ContactQomonCopy {
+  contactId     String         @id
+  state         QomonCopyState @default(PENDING)
+  attempts      Int            @default(0)
+  lastError     String?
+  lastAttemptAt DateTime?
+  sentAt        DateTime?
+  updatedAt     DateTime       @updatedAt
+
+  contact Contact @relation(fields: [contactId], references: [id])
+
+  @@index([state])
+  @@map("contact_qomon_copy")
 }
 
 model AddressSnapshot {
@@ -348,6 +395,7 @@ model Payment {
   createdBy     User?                 @relation(fields: [createdByUserId], references: [id])
   contributions Contribution[]
   qomonLink     QomonTransactionLink?
+  cardPayment   CardPayment?
 
   @@index([contactId])
   @@index([receivedAt])
@@ -937,6 +985,7 @@ model User {
   sessions             Session[]
   paymentsCreated      Payment[]
   contributionsCreated Contribution[]
+  cardPaymentsTaken    CardPayment[]
   sweepRuns SweepRun[]
 
   @@index([roleKey])
@@ -1232,4 +1281,94 @@ model SweepRun {
 
   @@index([createdAt, id])
   @@map("sweep_run")
+}
+
+
+// ---------------------------------------------------------------------------
+// Virtual terminal: card payments through Stripe (#183)
+// ---------------------------------------------------------------------------
+
+enum CardPaymentStatus {
+  /// saved before calling Stripe; waiting for the card or for Stripe's word
+  PENDING
+  /// Stripe confirmed the charge (the payment is RECEIVED)
+  SUCCEEDED
+  /// the card was declined (the payment is VOIDED)
+  DECLINED
+  /// Stripe could not be reached or refused the request (VOIDED)
+  FAILED
+  /// the card was never completed; the sweep cancelled it (VOIDED)
+  ABANDONED
+}
+
+enum CardPaymentFrequency {
+  ONE_TIME
+  MONTHLY
+}
+
+/// The Stripe side of one card payment taken in the tool (virtual
+/// terminal, #183). One per Payment. Created PENDING, with its Payment and
+/// Contribution, before Stripe is called; Stripe's webhook (or the
+/// stuck-payment sweep) settles it. Never hard-deleted. Changes are
+/// change-logged under subject type CardPayment.
+model CardPayment {
+  id                    String               @id @default(cuid())
+  paymentId             String               @unique
+  /// sent to Stripe with every create, so a retried request never charges twice
+  idempotencyKey        String               @unique
+  status                CardPaymentStatus    @default(PENDING)
+  frequency             CardPaymentFrequency @default(ONE_TIME)
+  /// which Stripe mode took it: "live", "test", or "fake" (no Stripe at all)
+  processorMode         String
+  stripePaymentIntentId String?              @unique
+  stripeChargeId        String?
+  /// filled in by payout reconciliation (a separate feature)
+  stripePayoutId        String?
+  /// the cardholder name Stripe returns; a mismatch with the donor never
+  /// blocks the payment, it opens a PAYMENT work item
+  cardholderName        String?
+  cardholderMismatch    Boolean              @default(false)
+  /// Stripe's failure details for a decline or error, shown to the user
+  failureCode           String?
+  declineCode           String?
+  failureMessage        String?
+  /// the user who took the payment, and where from (for investigating misuse)
+  takenByUserId         String
+  ipAddress             String?
+  userAgent             String?
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+  /// when it left PENDING
+  settledAt             DateTime?
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+  takenBy User    @relation(fields: [takenByUserId], references: [id])
+
+  @@index([status, createdAt])
+  @@map("card_payment")
+}
+
+/// Every Stripe API response and webhook, exactly as received (#183).
+/// Append-only: a trigger refuses any update or delete, and rows are kept
+/// indefinitely. Reading them needs the `stripeRecords.read` permission.
+model StripeRecord {
+  id             String   @id @default(cuid())
+  /// "api" (a response to a call Cedar made) or "webhook"
+  source         String
+  /// the API call (e.g. "paymentIntents.create") or the webhook event type
+  operation      String
+  /// dedupes Stripe's at-least-once webhook redelivery
+  stripeEventId  String?  @unique
+  /// the Stripe object the record is about (e.g. a payment intent id)
+  stripeObjectId String?
+  cardPaymentId  String?
+  /// the HTTP status of an API response, when it was an error
+  httpStatus     Int?
+  /// the body exactly as Stripe sent it (raw text for webhooks)
+  body           String
+  receivedAt     DateTime @default(now())
+
+  @@index([stripeObjectId])
+  @@index([cardPaymentId])
+  @@map("stripe_record")
 }

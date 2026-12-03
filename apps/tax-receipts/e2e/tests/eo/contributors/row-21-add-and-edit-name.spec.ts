@@ -43,7 +43,8 @@ test.describe('Contributors', () => {
     await expect(page.getByRole('heading', { name: `Ada ${lastName}` })).toBeVisible();
     await expect(page.getByText('First name: Ada', { exact: true })).toBeVisible();
     await expect(page.getByText(`Last name: ${lastName}`, { exact: true })).toBeVisible();
-    await expect(page.getByText('This tool', { exact: true })).toBeVisible();
+    // Qomon is off in e2e, so the copy waits (#159)
+    await expect(page.getByText('Waiting to copy to Qomon', { exact: true })).toBeVisible();
     await expect(page.getByText(`Email: ${email}`, { exact: true })).toBeVisible();
 
     // 6. Click 'Edit contributor', change First name; Save is disabled without a reason.
@@ -84,6 +85,5 @@ test.describe('Contributors', () => {
     const rows = page.getByRole('row').filter({ hasText: sfx });
     await expect(rows).toHaveCount(1);
     await expect(rows.getByRole('link', { name: `Augusta ${lastName}` })).toBeVisible();
-    await expect(rows).toContainText('This tool');
   });
 });

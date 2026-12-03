@@ -180,6 +180,7 @@ function EmailLogCard() {
               { value: 'RECEIPT', label: 'Receipt' },
               { value: 'PRECHECK', label: 'Pre-check' },
               { value: 'CANCELLATION', label: 'Cancellation notice' },
+              { value: 'PAYMENT_CONFIRMATION', label: 'Card payment confirmation' },
             ]}
             value={filters.purpose ?? ''}
             onChange={(e) => setFilter('purpose', e.currentTarget.value)}

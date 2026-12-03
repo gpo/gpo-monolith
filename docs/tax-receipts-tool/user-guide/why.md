@@ -82,8 +82,9 @@ them.
 
 - **Not a payment processor.** Money moves through Qomon and the payment
   processors; the tool records and receipts it.
-- **Not a CRM.** Qomon remains the home of contact records. When Qomon is
-  connected, the tool creates and edits contacts in Qomon first.
+- **Not a CRM.** Organizing work happens in Qomon. The tool is the system
+  of record for contributors and sends Qomon a read-only copy of each one;
+  nothing changed in Qomon changes the tool's record.
 - **Not connected to CiviCRM.** History arrives once, as a one-time
   extract.
 

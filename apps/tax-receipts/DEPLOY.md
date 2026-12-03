@@ -101,6 +101,9 @@ Optional:
 | `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` | unset | Secrets. Webhook URL: `https://<host>/api/webhooks/email`. |
 | `EMAIL_FROM`, `EMAIL_REPLY_TO` | placeholder, unset | Sender on a domain verified in Resend. `EMAIL_FROM` is required with `EMAIL_PROVIDER=resend`. |
 | `EMAIL_RATE_PER_SECOND`, `EMAIL_DAILY_LIMIT`, `EMAIL_DISPATCH_INTERVAL_MS` | 5, none, 15000 | Send throttling. |
+| `CARD_PROCESSOR` | `off` in production, else `fake` | Card payments (the virtual terminal). `fake` charges nothing; `stripe` needs the three keys below. |
+| `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | unset | Secrets. Webhook URL: `https://<host>/api/webhooks/stripe`, sending `payment_intent.succeeded`, `payment_intent.payment_failed`, and `payment_intent.canceled`. Staging and the demo space use test-mode keys. |
+| `STRIPE_LIVE_ALLOWED` | `false` | **Keep `false` outside production.** A live key (`sk_live_`, `pk_live_`) is refused at start unless this is `true`. |
 
 The api validates its environment at start and exits non-zero with a list of
 every missing or invalid variable, so a misconfigured container fails its
@@ -123,8 +126,8 @@ those accounts, on any environment reachable from the internet.
 ## After deploying: Qomon
 
 Qomon is not configured through the environment. A new deployment starts
-with Qomon off: the tool owns its contributors (D13), Qomon-linked ones
-cannot be edited, and the mirror sweep refuses. To connect it, sign in as a
+with Qomon off: contributors are saved in the tool and their Qomon copies
+wait (#159), and the mirror sweep refuses. To connect it, sign in as a
 system administrator and open **Admin > Qomon**: enter the API key (and the
 base URL if it is not `https://incoming.qomon.app`), tick **Enabled**, and
 save with a reason. It takes effect on the next request. On staging, use a

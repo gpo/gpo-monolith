@@ -28,6 +28,8 @@ export const PERMISSION_KEYS = [
   'settings.administer',
   'records.readAll',
   'payment.enter',
+  'payment.charge',
+  'stripeRecords.read',
   'contact.manage',
   'contribution.edit',
   'contribution.correct',
@@ -88,6 +90,24 @@ export const PERMISSIONS: Record<PermissionKey, PermissionDef> = {
     description: 'Record manual payments (cheque, cash, e-transfer) and the contributions they fund.',
     grant: (can) => {
       can('create', ['Payment', 'Contribution']);
+    },
+  },
+  'payment.charge': {
+    group: 'Contributions',
+    label: 'Take card payments',
+    description:
+      "Charge a donor's credit card through Stripe from the contributor page. A user scoped to some ridings can charge only for those ridings.",
+    grant: (can) => {
+      can('charge', 'Payment');
+    },
+  },
+  'stripeRecords.read': {
+    group: 'Contributions',
+    label: 'Read raw Stripe records',
+    description:
+      'Read every Stripe response and webhook stored for a card payment, exactly as received. Keep this to a small group: Read all records does not include it.',
+    grant: (can) => {
+      can('read', 'StripeRecord');
     },
   },
   'contact.manage': {
@@ -251,6 +271,7 @@ export const BUILT_IN_ROLES: BuiltInRole[] = [
     permissions: [
       'records.readAll',
       'payment.enter',
+      'payment.charge',
       'contact.manage',
       'contribution.edit',
       'contribution.correct',
@@ -270,6 +291,7 @@ export const BUILT_IN_ROLES: BuiltInRole[] = [
     description: 'Day-to-day contribution and receipt work.',
     permissions: [
       'payment.enter',
+      'payment.charge',
       'contact.manage',
       'contribution.edit',
       'contribution.correct',
@@ -321,6 +343,12 @@ export const BUILT_IN_ROLES: BuiltInRole[] = [
     name: 'Organizer',
     description: 'Liaison with riding association and campaign CFOs.',
     permissions: ['entityReport.read', 'entityReport.share'],
+  },
+  {
+    key: 'riding_volunteer',
+    name: 'Riding volunteer',
+    description: 'Takes card payments for donors, limited to their granted riding(s).',
+    permissions: ['payment.charge'],
   },
   {
     key: 'cfo',

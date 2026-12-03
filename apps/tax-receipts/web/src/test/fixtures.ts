@@ -20,6 +20,8 @@ export const ME: Me = {
     sendRtdFilings: true,
     fileEOForms: true,
     enterPayments: true,
+    chargeCards: true,
+    readStripeRecords: false,
     editContributions: true,
     addContacts: true,
     editContacts: true,

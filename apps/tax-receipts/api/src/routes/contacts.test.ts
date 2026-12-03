@@ -53,16 +53,16 @@ describe('contributor routes (D13)', () => {
     return app.inject({ method, url, cookies: { [cookie.name]: cookie.value }, ...(payload ? { payload } : {}) });
   }
 
-  it('without Qomon: adds a tool-owned contributor, shows it with its change log, and edits it', async () => {
+  it('without Qomon: adds a contributor, shows it with its change log, and edits it', async () => {
     await start(false);
-    expect((await call('GET', '/contacts/settings', ADMIN)).json()).toEqual({ source: 'tool' });
+    expect((await call('GET', '/contacts/settings', ADMIN)).json()).toEqual({ qomonEnabled: false });
 
     const created = await call('POST', '/contacts', ADMIN, NEW_DONOR);
     expect(created.statusCode).toBe(201);
     expect(created.json()).toMatchObject({
       name: 'Ada Lovelace',
-      source: 'tool',
       qomonContactId: null,
+      qomonCopy: { state: 'PENDING', lastError: null, sentAt: null },
       contributorType: 'INDIVIDUAL',
       formattedAddress: { line1: '12 Queen St', city: 'Guelph', province: 'ON', postalCode: 'N1H 1A1' },
     });
@@ -110,24 +110,49 @@ describe('contributor routes (D13)', () => {
     expect(await receiptsOf()).toEqual([{ id: receiptId, receiptNumber: expect.any(String), status: 'LOST' }]);
   });
 
-  it('with Qomon: creates the contributor in Qomon first and reports its Qomon id', async () => {
+  it('with Qomon: saves the contributor, then sends Qomon a copy and reports it', async () => {
     await start(true);
-    expect((await call('GET', '/contacts/settings', ADMIN)).json()).toEqual({ source: 'qomon' });
+    expect((await call('GET', '/contacts/settings', ADMIN)).json()).toEqual({ qomonEnabled: true });
 
     const created = await call('POST', '/contacts', ADMIN, NEW_DONOR);
     expect(created.statusCode).toBe(201);
-    expect(created.json().source).toBe('qomon');
+    expect(created.json().qomonCopy).toMatchObject({ state: 'SENT', lastError: null });
     const qomonId = Number(created.json().qomonContactId);
     expect(await qomon!.getContact(qomonId)).toMatchObject({ firstname: 'Ada', surname: 'Lovelace' });
   });
 
-  it('a Qomon contact cannot be edited when Qomon is not configured', async () => {
+  it('with Qomon down: still saves the contributor, reports the failed copy, and resends it', async () => {
+    await start(true);
+    const realCreate = qomon!.createContact.bind(qomon!);
+    qomon!.createContact = () => Promise.reject(new Error('connection refused'));
+
+    const created = await call('POST', '/contacts', ADMIN, NEW_DONOR);
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({
+      name: 'Ada Lovelace',
+      qomonContactId: null,
+      qomonCopy: { state: 'FAILED', lastError: 'connection refused' },
+    });
+    expect((await call('GET', '/contacts/qomon-copy', ADMIN)).json()).toEqual({ qomonEnabled: true, pending: 0, failed: 1 });
+
+    qomon!.createContact = realCreate;
+    const id = created.json().id as string;
+    const resent = await call('POST', `/contacts/${id}/qomon-copy`, ADMIN);
+    expect(resent.statusCode).toBe(200);
+    expect(resent.json().qomonCopy.state).toBe('SENT');
+    expect((await call('POST', '/contacts/qomon-copy/send', ADMIN)).json()).toMatchObject({ attempted: 0 });
+    expect((await call('POST', `/contacts/${id}/qomon-copy`, READONLY)).statusCode).toBe(403);
+  });
+
+  it('a Qomon-linked contributor can be edited while Qomon is off; its copy waits', async () => {
     await start(false);
     const linked = await fixtureContact(prisma, { data: { name: 'Q Donor', firstName: 'Q', lastName: 'Donor', qomonContactId: 9n } });
     const detail = await call('GET', `/contacts/${linked.id}`, ADMIN);
-    expect(detail.json()).toMatchObject({ source: 'qomon', editable: false });
+    expect(detail.json()).toMatchObject({ qomonContactId: '9', editable: true });
     const res = await call('PATCH', `/contacts/${linked.id}`, ADMIN, NEW_DONOR);
-    expect(res.statusCode).toBe(409);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().qomonCopy.state).toBe('PENDING');
+    expect((await call('POST', `/contacts/${linked.id}/qomon-copy`, ADMIN)).statusCode).toBe(409);
   });
 
   it('needs contact.manage to add or edit, a reason, and a valid email', async () => {
