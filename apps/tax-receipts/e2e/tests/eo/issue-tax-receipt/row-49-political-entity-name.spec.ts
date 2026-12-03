@@ -59,9 +59,8 @@ test.describe('Issue Tax Receipt: issuance and receipt contents', () => {
 
     // 4. The new election has no campaign name for riding 121 yet, so issuance is refused and says which name.
     await expect(page.getByText(/no legal name for the campaign in riding 121/)).toBeVisible();
-    await page.getByRole('button', { name: 'Next: generate' }).click();
-    await expect(page.getByRole('button', { name: 'Generate receipts' })).toBeDisabled();
-    await expect(page.getByRole('textbox', { name: /Received-by label/ })).toHaveCount(0);
+    // A missing legal name blocks the space, so it cannot even reach the generate step.
+    await expect(page.getByRole('button', { name: 'Next: generate' })).toBeDisabled();
 
     // 5. The party CFO records the campaign's legal name under Admin > Recipient names.
     await page.goto('/admin/recipient-names');
@@ -80,7 +79,8 @@ test.describe('Issue Tax Receipt: issuance and receipt contents', () => {
     await expect(page.getByText('1 issued, 0 failed.')).toBeVisible();
 
     // 7. Fetch the PDF.
-    const campaignText = await pdfOfFirstResult(page);
+    // A long legal name wraps onto a second line in the PDF, so compare with whitespace collapsed.
+    const campaignText = (await pdfOfFirstResult(page)).replace(/\s+/g, ' ');
     expect(campaignText).toContain(`Received By: ${campaignName}`);
     expect(campaignText).not.toContain('Received By: Green Party of Ontario');
   });

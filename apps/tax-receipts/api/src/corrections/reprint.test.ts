@@ -155,14 +155,18 @@ describe('reprint without cancelling: lost copy and spelling fix (corrections ac
     await expect(reprintReceipt({ prisma, storageDir }, { ...base(), kind: 'LOST_COPY' })).rejects.toBeInstanceOf(TerminalReceiptError);
   });
 
-  it('refuses a receipt issued outside the tool', async () => {
-    // numberSource is frozen after issuance (invariant 7), so a foreign receipt has to be created as one
-    const foreign = await withChangeLog(prisma, { userId: baseline.cfoUserId, reason: 'seed foreign' }, async (ctx) => {
+  // FOREIGN: an EO-stock or other outside number; LEGACY: imported from CiviCRM (#191). Neither has a Cedar PDF.
+  it.each([
+    ['FOREIGN', 'EOSTOCK-9'],
+    ['LEGACY', 'CIVI-9'],
+  ] as const)('refuses a %s receipt, issued outside Cedar', async (numberSource, receiptNumber) => {
+    // numberSource is frozen after issuance (invariant 7), so the receipt has to be created as one
+    const outside = await withChangeLog(prisma, { userId: baseline.cfoUserId, reason: `seed ${numberSource}` }, async (ctx) => {
       const original = await ctx.tx.receipt.findUniqueOrThrow({ where: { id: receiptId } });
       const receipt = await ctx.tx.receipt.create({
         data: {
-          receiptNumber: 'EOSTOCK-9',
-          numberSource: 'FOREIGN',
+          receiptNumber,
+          numberSource,
           entityKind: 'PARTY',
           periodId: baseline.periodId,
           issueDate: new Date(),
@@ -176,8 +180,12 @@ describe('reprint without cancelling: lost copy and spelling fix (corrections ac
       return receipt;
     });
     await expect(
-      reprintReceipt({ prisma, storageDir }, { ...base(), receiptId: foreign.id, kind: 'LOST_COPY' }),
-    ).rejects.toBeInstanceOf(ReprintNotAllowedError);
+      reprintReceipt({ prisma, storageDir }, { ...base(), receiptId: outside.id, kind: 'LOST_COPY' }),
+    ).rejects.toThrow(ReprintNotAllowedError);
+    // the receipt has no allocations either; check it is refused for its source, not for that
+    await expect(
+      reprintReceipt({ prisma, storageDir }, { ...base(), receiptId: outside.id, kind: 'LOST_COPY' }),
+    ).rejects.toThrow(/issued outside Cedar/);
   });
 });
 

@@ -51,11 +51,11 @@ test.describe('Contributions', () => {
     await page.getByRole('link', { name: 'Open the contribution' }).click();
 
     await expect(page).toHaveURL(/\/contributions\/[^/]+$/);
-    const recipient = page
-      .locator('div')
-      .filter({ hasText: /^Constituency association, riding 121agency$/ });
+    // The Recipient value: the kind and riding, the legal name a receipt
+    // prints (#185) when Cedar has one, and the agency badge.
+    const recipient = page.getByText('Recipient', { exact: true }).locator('xpath=following-sibling::*[1]');
+    await expect(recipient).toContainText('Constituency association, riding 121');
     await expect(recipient.getByText('agency', { exact: true })).toBeVisible();
-    await expect(page.getByText('Constituency association, riding 121')).toBeVisible();
     await expect(page.getByText('2025 General Election')).toBeVisible();
     await expect(page.getByText('Work items')).toBeVisible();
     await expect(page.getByText('None.', { exact: true })).toBeVisible();
