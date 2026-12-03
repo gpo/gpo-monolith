@@ -42,7 +42,9 @@ test.describe('Issue Tax Receipt: corrections', () => {
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: `Cancel this receipt: ${receiptNumber}` })).toBeVisible();
     await expect(dialog).toContainText('its number is kept');
-    await expect(dialog).toContainText('a watermarked cancellation notice is stored');
+    // #187: cancelling stores the CANCELLED copy; the Notice of Cancellation is generated separately.
+    await expect(dialog).toContainText('a copy stamped CANCELLED is stored');
+    await expect(dialog).toContainText('Then generate its Notice of Cancellation');
     const confirm = dialog.getByRole('button', { name: 'Confirm' });
     await expect(confirm).toBeDisabled();
 

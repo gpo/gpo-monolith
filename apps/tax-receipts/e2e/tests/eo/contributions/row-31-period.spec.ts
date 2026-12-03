@@ -35,7 +35,10 @@ test.describe('Contributions', () => {
     await page.getByRole('link', { name: '← Back to list' }).click();
     await byElectionLink.click();
     await expect(detailValue('Period')).toHaveText(BY_ELECTION_PERIOD);
-    await expect(detailValue('Recipient')).toHaveText('Campaign, riding 121');
+    // The recipient, then the legal name its receipt prints (#185), from seed-recipient-names.ts.
+    await expect(detailValue('Recipient')).toHaveText(
+      'Campaign, riding 121(121 - Campaign to Elect Fixture Candidate 121 - 2026)',
+    );
 
     // 5. Go back to Contributions and use the Period filter: choose the EO evaluation fixture period.
     await page.getByRole('link', { name: '← Back to list' }).click();

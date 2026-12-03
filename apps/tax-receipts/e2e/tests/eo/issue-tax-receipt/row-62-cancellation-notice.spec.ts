@@ -98,7 +98,6 @@ test.describe('Issue Tax Receipt: corrections', () => {
     // 4. Click 'Email to donor'.
     const emailButton = receiptRow.getByRole('button', { name: 'Email to donor' });
     await emailButton.click();
-    await emailButton.click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: `Email the Notice of Cancellation: ${receiptNumber}` })).toBeVisible();
     await expect(dialog).toContainText(`Queues an email to ${email} with the Notice of Cancellation attached`);

@@ -55,7 +55,7 @@ test.describe('Security', () => {
     await page.goto('/admin/roles');
     await page.getByRole('button', { name: 'New role' }).click();
     const roleDialog = page.getByRole('dialog');
-    await roleDialog.getByLabel('Name').fill(roleName);
+    await roleDialog.getByRole('textbox', { name: 'Name', exact: true }).fill(roleName);
     await roleDialog.getByLabel('View entity reports').check();
     await roleDialog.getByLabel('Reason for this change (required)').fill(`Shared role ${sfx}`);
     await roleDialog.getByRole('button', { name: 'Create role' }).click();
