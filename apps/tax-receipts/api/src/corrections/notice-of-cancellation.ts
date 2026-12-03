@@ -1,3 +1,4 @@
+import { etIsoDate } from '@gpo/tax-receipts-core';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { storeArtifact, type ArtifactStoreDeps } from '../artifacts/store.js';
 import { withChangeLog } from '../changelog/write.js';
@@ -240,13 +241,9 @@ const LINE = 14;
 /** The authorized signature on the receipt template's top portion. */
 const SIGNATURE_BOX = { left: 415, bottom: 552, right: 530, top: 580 };
 
-function isoDate(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
-
-/** The signing date, as a calendar day in Ontario. */
+/** A calendar day in Ontario, as the receipt and the EO reports give it. */
 function torontoDate(d: Date): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto' }).format(d);
+  return etIsoDate(d);
 }
 
 function dollars(cents: number): string {
@@ -355,10 +352,10 @@ export async function renderNoticeOfCancellationPdf(data: NoticePdfData): Promis
   w.field('Issued by', data.issuingEntity);
   w.field('Amount of contribution', dollars(data.amountCents));
   w.field('Form of contribution', data.form);
-  const from = isoDate(data.acceptedFrom);
-  const through = isoDate(data.acceptedThrough);
+  const from = torontoDate(data.acceptedFrom);
+  const through = torontoDate(data.acceptedThrough);
   w.field('Date contribution accepted', from === through ? from : `${from} to ${through}`);
-  w.field('Date receipt issued', isoDate(data.issueDate));
+  w.field('Date receipt issued', torontoDate(data.issueDate));
 
   w.heading('Reason for cancellation');
   for (const r of CANCELLATION_REASONS) w.checkbox(data.reasonCategory === r, CANCELLATION_REASON_LABELS[r]);

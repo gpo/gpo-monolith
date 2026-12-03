@@ -109,6 +109,8 @@ it to see which.
   received by, printed in full on all three copies (a long name wraps).
   See [Who a receipt names](#who-a-receipt-names).
 - Three copies on one page: office, donor, and political entity.
+- Dates are Ontario calendar days, the same days the EO reports give: a
+  receipt issued at 10 PM reads that day, not the next.
 - In the contributor-type layout, the line "Contributor Type: Individual."
 
 ## Who a receipt names

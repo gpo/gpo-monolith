@@ -20,8 +20,8 @@ import { renderReceiptPdf, type ReceiptPdfData } from './pdf.js';
 
 const BASE_DATA: ReceiptPdfData = {
   receiptNumber: 'GPO-00402510',
-  issueDate: new Date('2026-03-15T00:00:00Z'),
-  acceptedAt: new Date('2026-03-01T00:00:00Z'),
+  issueDate: new Date('2026-03-15T16:00:00Z'),
+  acceptedAt: new Date('2026-03-01T17:00:00Z'),
   eligibleAmountCents: 12_345,
   isGoodsServices: false,
   recipientName: 'Green Party of Ontario',
@@ -132,10 +132,16 @@ describe('renderReceiptPdf text extraction (ticket 3.4, F4)', () => {
   it('prints a combined receipt\'s acceptance dates as a range on every copy, in both layouts', async () => {
     for (const layout of ['LEGACY', 'CONTRIBUTOR_TYPE'] as const) {
       const text = await extractText(
-        await renderReceiptPdf({ ...BASE_DATA, acceptedThrough: new Date('2026-05-02T00:00:00Z'), layout }),
+        await renderReceiptPdf({ ...BASE_DATA, acceptedThrough: new Date('2026-05-02T16:00:00Z'), layout }),
       );
       expect(text.split('Received on: 2026-03-01 to 2026-05-02').length - 1).toBe(3);
     }
+  });
+
+  it('prints Eastern dates, as the EO reports do: an evening issue reads that day', async () => {
+    // 22:30 in Toronto on 1 December is 03:30 UTC on 2 December
+    const text = await extractText(await renderReceiptPdf({ ...BASE_DATA, issueDate: new Date('2026-12-02T03:30:00Z') }));
+    expect(text).toContain('Issue Date: 2026-12-01');
   });
 
   it('prints a single date when the range starts and ends on the same day', async () => {
