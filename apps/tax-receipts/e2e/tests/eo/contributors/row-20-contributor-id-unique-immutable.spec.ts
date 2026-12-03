@@ -86,7 +86,9 @@ test.describe('Contributors', () => {
     await editDialog.getByRole('textbox', { name: 'Reason (required)' }).fill(`E2E row 20 rename ${sfx}`);
     await expect(editDialog.getByRole('button', { name: 'Save changes' })).toBeEnabled();
     await editDialog.getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByRole('heading', { name: `Idabel ${lastB}` })).toBeVisible();
+    // While the modal closes its title 'Edit Idabel ...' also matches a loose heading name.
+    await expect(editDialog).toBeHidden();
+    await expect(page.getByRole('heading', { name: `Idabel ${lastB}`, exact: true })).toBeVisible();
     await expect(page.getByText(`Contributor id: ${idB}`, { exact: true })).toBeVisible();
 
     // 6. Click 'Show 2 changes' in Change history; both entries carry the same contributorId.
