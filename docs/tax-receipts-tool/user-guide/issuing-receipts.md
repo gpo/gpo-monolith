@@ -181,3 +181,9 @@ contribution so the money cannot be receipted again. The tool keeps the
 number as given and makes no PDF, since the paper receipt is the legal
 document. This is meant to be rare, and is available through the API only
 for now (see [Current limitations](limitations.md)).
+
+Receipts issued from CiviCRM before the cutover are in Cedar too, under
+their CiviCRM numbers, brought in by the
+[history import](../civicrm-import.md). Like a receipt issued outside the
+tool, Cedar has no PDF for one, and never emails or prints it. Cedar's own
+numbers continue after the last CiviCRM number.

@@ -3,6 +3,7 @@ import {
   AmbiguousPeriodError,
   InvalidPeriodBoundsError,
   contributionYear,
+  etInstantFromLocal,
   etIsoDate,
   formatEoDate,
   resolvePeriod,
@@ -178,5 +179,24 @@ describe('ET calendar helpers', () => {
     const after = utc('2026-11-01T06:30:00Z'); // 01:30 EST
     expect(etIsoDate(before)).toBe('2026-11-01');
     expect(etIsoDate(after)).toBe('2026-11-01');
+  });
+});
+
+describe('etInstantFromLocal', () => {
+  it('reads a bare date as the start of that Ontario day', () => {
+    expect(etInstantFromLocal('2019-07-01')?.toISOString()).toBe('2019-07-01T04:00:00.000Z');
+    expect(etInstantFromLocal('2019-01-15')?.toISOString()).toBe('2019-01-15T05:00:00.000Z');
+  });
+  it('reads a date-time as Ontario wall-clock time', () => {
+    expect(etInstantFromLocal('2019-12-31 23:30:00')?.toISOString()).toBe('2020-01-01T04:30:00.000Z');
+    expect(etInstantFromLocal('2019-12-31T23:30')?.toISOString()).toBe('2020-01-01T04:30:00.000Z');
+  });
+  it('keeps an explicit offset', () => {
+    expect(etInstantFromLocal('2019-12-31T23:30:00Z')?.toISOString()).toBe('2019-12-31T23:30:00.000Z');
+  });
+  it('refuses anything that is not a date', () => {
+    expect(etInstantFromLocal('')).toBeNull();
+    expect(etInstantFromLocal('31/12/2019')).toBeNull();
+    expect(etInstantFromLocal('2019-02-30')).toBeNull();
   });
 });

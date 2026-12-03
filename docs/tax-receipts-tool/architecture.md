@@ -192,6 +192,17 @@ change-logged, though those tables are not guarded by a trigger. Tests that
 need a contact or contribution row directly use `fixtureContact` and
 `fixtureWrite` in `api/src/test/db.ts`.
 
+## CiviCRM history
+
+`src/legacy/` imports CiviCRM's contributors, contributions, and receipts
+from a folder of CSV files (#191), keeping CiviCRM's contact ids and receipt
+numbers. Receipts arrive with number source `LEGACY` (exempt from the
+sequence trigger, like `FOREIGN`, and never reprinted, emailed, or printed),
+contributions on `LEGACY_IMPORT` payments keyed `civicrm:contribution:<id>`,
+and every row is change-logged. The run then raises the GPO- sequence past
+the highest CiviCRM number. [`civicrm-import.md`](civicrm-import.md) has the
+file format, how to run it, and the reconciliation report.
+
 ## Contributors
 
 Contributors (`contact` rows) are added and edited under **Contributors**

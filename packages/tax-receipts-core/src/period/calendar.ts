@@ -168,3 +168,18 @@ export function formatEoDate(instant: Date): string {
   const dd = String(day).padStart(2, '0');
   return `${mm}${dd}${year}`;
 }
+
+/**
+ * An Ontario wall-clock date or date-time as a UTC instant: `YYYY-MM-DD`
+ * (the start of that day in ET), or `YYYY-MM-DD HH:mm[:ss]` /
+ * `YYYY-MM-DDTHH:mm[:ss]` read as ET wall-clock time. A value with its own
+ * offset or `Z` keeps it. Null when the value is not a valid date. Used to
+ * read exports from systems that store local times (the CiviCRM import,
+ * #191).
+ */
+export function etInstantFromLocal(value: string): Date | null {
+  const v = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(v)) return null;
+  const dt = DateTime.fromISO(v.replace(' ', 'T'), { zone: ET_ZONE, setZone: false });
+  return dt.isValid ? dt.toJSDate() : null;
+}

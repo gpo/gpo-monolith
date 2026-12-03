@@ -94,6 +94,9 @@ enum ReceiptReprintKind {
 enum ReceiptNumberSource {
   SEQUENCE
   FOREIGN
+  /// issued from CiviCRM before the cutover and brought in by the history
+  /// import (#191): keeps its CiviCRM number, has no PDF in Cedar
+  LEGACY
 }
 
 enum PeriodKind {
